@@ -49,6 +49,11 @@ export function LoginForm({ next }: { next?: string }) {
         </Field>
         <Field label="Parola" htmlFor="password" error={state.fieldErrors?.password} required>
           <Input ref={passRef} id="password" name="password" type="password" autoComplete="current-password" aria-invalid={!!state.fieldErrors?.password} />
+          <p className="mt-1.5 text-right">
+            <Link href="/sifremi-unuttum" className="text-sm font-medium text-brand-700 hover:underline">
+              Şifremi unuttum?
+            </Link>
+          </p>
         </Field>
         <Button type="submit" className="w-full" disabled={pending}>
           <LogIn size={18} aria-hidden /> {pending ? "Giriş yapılıyor…" : "Giriş Yap"}
