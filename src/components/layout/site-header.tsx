@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu, X } from "lucide-react";
+import { LogIn, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
@@ -59,8 +59,8 @@ export function SiteHeader() {
             </Link>
           ) : (
             <>
-              <Link href="/giris" className={buttonClass("ghost", "sm")}>
-                Giriş Yap
+              <Link href="/giris" className={buttonClass("outline", "sm", "border-brand-600 text-brand-700 hover:bg-brand-50")}>
+                <LogIn size={16} aria-hidden /> Giriş Yap
               </Link>
               <Link href="/kayit" className={buttonClass("primary", "sm")}>
                 Üye Ol
@@ -70,6 +70,16 @@ export function SiteHeader() {
         </div>
         <div className="flex items-center gap-1 md:hidden">
           <A11yToggle />
+          {/* Telefonda giriş/panel düğmesi menüye saklanmaz, her zaman görünür */}
+          {panelHref ? (
+            <Link href={panelHref} className={buttonClass("primary", "sm")}>
+              Panelim
+            </Link>
+          ) : (
+            <Link href="/giris" className={buttonClass("primary", "sm")}>
+              <LogIn size={16} aria-hidden /> Giriş
+            </Link>
+          )}
           <button
             type="button"
             className="rounded-md p-2 text-slate-700 hover:bg-slate-100"

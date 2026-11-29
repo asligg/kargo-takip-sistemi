@@ -1,7 +1,9 @@
-import { CalendarCog, Leaf, MapPinned, PackagePlus, ScanLine, ShieldCheck } from "lucide-react";
+import { ArrowRight, BarChart3, CalendarCog, Leaf, LogIn, MapPinned, PackagePlus, ScanLine, ShieldCheck, Store, Truck, UserRound } from "lucide-react";
 import Link from "next/link";
 import { TrackForm } from "@/components/shipment/track-form";
 import { LinkButton } from "@/components/ui/button";
+import { getSessionUser } from "@/lib/auth";
+import { ROLE_HOME } from "@/lib/nav";
 
 const STEPS = [
   { icon: PackagePlus, title: "Gönderini oluştur", text: "Bilgileri çevrim içi gir, ücretini hemen gör, gönderine özel QR kodunu al." },
@@ -17,7 +19,17 @@ const FEATURES = [
 
 const DEMO_NUMBERS = ["KT2026110301", "KT2026110310", "KT2026110288", "KT2026110277"];
 
-export default function HomePage() {
+/** İlk kez gelen kullanıcı ve personel, hangi hesapla nereden gireceğini ana sayfada görsün */
+const ROLES = [
+  { icon: UserRound, title: "Müşteri", text: "Gönderi oluştur, gönderdiğin ve sana gelen kargoları Kargolarım ekranından izle.", signup: true },
+  { icon: Store, title: "Şube Personeli", text: "Gönderi kabulü, QR kod ile durum güncelleme ve kuryeye atama." },
+  { icon: Truck, title: "Kurye", text: "Günlük dağıtım rotası, navigasyon ve doğrulama kodlu teslimat." },
+  { icon: BarChart3, title: "Yönetici", text: "Şube, personel ve ücret tarifesi yönetimi; raporlar." },
+];
+
+export default async function HomePage() {
+  const user = await getSessionUser();
+
   return (
     <>
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand-800 to-brand-600 text-white">
@@ -43,9 +55,74 @@ export default function HomePage() {
                 </span>
               ))}
             </p>
+            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/15 pt-5 text-sm text-brand-100">
+              {user ? (
+                <>
+                  <span>Hoş geldin, {user.name.split(" ")[0]}.</span>
+                  <LinkButton href={ROLE_HOME[user.role]} variant="secondary" size="md">
+                    Panelime git <ArrowRight size={16} aria-hidden />
+                  </LinkButton>
+                </>
+              ) : (
+                <>
+                  <span>Hesabın var mı?</span>
+                  <LinkButton href="/giris" variant="secondary" size="md">
+                    <LogIn size={16} aria-hidden /> Giriş Yap
+                  </LinkButton>
+                  <span className="ml-1 whitespace-nowrap">
+                    Yeni misin?{" "}
+                    <Link href="/kayit" className="font-semibold text-white underline decoration-white/50 underline-offset-2 hover:decoration-white">
+                      Ücretsiz üye ol
+                    </Link>
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </section>
+
+      {!user && (
+        <section className="border-b border-slate-200 bg-white" aria-labelledby="giris-rolleri">
+          <div className="mx-auto max-w-6xl px-4 py-12">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 id="giris-rolleri" className="text-2xl font-bold text-slate-900">
+                  Hesabınla giriş yap
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Müşteriler, şube personeli, kuryeler ve yöneticiler aynı giriş ekranını kullanır; giriş yapınca kendi paneline yönlendirilirsin.
+                </p>
+              </div>
+              <LinkButton href="/giris" variant="primary">
+                <LogIn size={16} aria-hidden /> Giriş ekranına git
+              </LinkButton>
+            </div>
+            <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {ROLES.map(({ icon: Icon, title, text, signup }) => (
+                <li key={title} className="flex flex-col rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                    <Icon size={22} aria-hidden />
+                  </span>
+                  <h3 className="mt-3 font-semibold text-slate-900">{title}</h3>
+                  <p className="mt-1 flex-1 text-sm text-slate-600">{text}</p>
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <LinkButton href="/giris" variant="outline" size="sm" aria-label={`${title} olarak giriş yap`}>
+                      <LogIn size={14} aria-hidden /> Giriş Yap
+                    </LinkButton>
+                    {signup && (
+                      <Link href="/kayit" className="text-sm font-medium text-brand-700 hover:underline">
+                        Üye ol
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 text-xs text-slate-500">Şube personeli ve kurye hesapları yönetici tarafından oluşturulur.</p>
+          </div>
+        </section>
+      )}
 
       <section className="mx-auto max-w-6xl px-4 py-16" aria-labelledby="nasil">
         <h2 id="nasil" className="text-center text-2xl font-bold text-slate-900">
