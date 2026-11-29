@@ -105,17 +105,15 @@ export default async function HomePage() {
                     <Icon size={22} aria-hidden />
                   </span>
                   <h3 className="mt-3 font-semibold text-slate-900">{title}</h3>
-                  <p className="mt-1 flex-1 text-sm text-slate-600">{text}</p>
-                  <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <LinkButton href="/giris" variant="outline" size="sm" aria-label={`${title} olarak giriş yap`}>
-                      <LogIn size={14} aria-hidden /> Giriş Yap
-                    </LinkButton>
-                    {signup && (
-                      <Link href="/kayit" className="text-sm font-medium text-brand-700 hover:underline">
+                  <p className="mt-1 text-sm text-slate-600">{text}</p>
+                  {signup && (
+                    <p className="mt-3 text-sm text-slate-600">
+                      Hesabın yok mu?{" "}
+                      <Link href="/kayit" className="font-medium text-brand-700 hover:underline">
                         Üye ol
                       </Link>
-                    )}
-                  </div>
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
