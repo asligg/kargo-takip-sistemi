@@ -1,7 +1,7 @@
 import { CalendarDays, Leaf, Store, Users } from "lucide-react";
 import { DeliveryPrefForm } from "@/components/forms/delivery-pref-form";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { getBranch, shipmentCo2 } from "@/lib/data";
+import { branchMap, shipmentCo2 } from "@/lib/data";
 import { canEditPref, PREF_LABEL, PREF_SHORT } from "@/lib/delivery-pref";
 import { estimateCo2, formatKg, GREEN_POINTS, nextGreenDate, nextWorkdays } from "@/lib/green";
 import { formatDayLabel } from "@/lib/format";
@@ -28,9 +28,10 @@ export function PrefBadge({ s, detail = false }: { s: Shipment; detail?: boolean
 }
 
 /** Alıcının teslimat tercihini yönettiği kart (üye alıcı paneli ve herkese açık "Teslimatı yönet" sayfası) */
-export function DeliveryPrefCard({ s, requireLast4 }: { s: Shipment; requireLast4: boolean }) {
-  const dest = getBranch(s.destBranchId)!;
-  const origin = getBranch(s.originBranchId)!;
+export async function DeliveryPrefCard({ s, requireLast4 }: { s: Shipment; requireLast4: boolean }) {
+  const branches = await branchMap();
+  const dest = branches.get(s.destBranchId)!;
+  const origin = branches.get(s.originBranchId)!;
 
   if (!canEditPref(s)) {
     return (
@@ -72,8 +73,8 @@ export function DeliveryPrefCard({ s, requireLast4 }: { s: Shipment; requireLast
 }
 
 /** Gönderinin tahmini karbon ayak izi */
-export function GreenInfo({ s }: { s: Shipment }) {
-  const c = shipmentCo2(s);
+export async function GreenInfo({ s }: { s: Shipment }) {
+  const c = await shipmentCo2(s);
   return (
     <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-sm">
       <p className="flex items-center gap-1.5 font-semibold text-emerald-900">

@@ -9,9 +9,9 @@ export const metadata: Metadata = { title: "Şubeler" };
 /** Şube ve transfer merkezi yönetimi (FR-19) */
 export default async function AdminBranches() {
   await requireRole("yonetici");
-  const branches = listBranches();
-  const staff = listUsers().filter((u) => u.branchId);
-  const shipments = listShipments();
+  const branches = await listBranches();
+  const staff = (await listUsers()).filter((u) => u.branchId);
+  const shipments = await listShipments();
 
   return (
     <>

@@ -11,8 +11,8 @@ export const metadata: Metadata = { title: "Adres Defterim" };
 /** Adres defteri yönetimi (FR-04) */
 export default async function AddressesPage() {
   const user = await requireRole("musteri");
-  const addresses = listAddresses(user.id);
-  const cities = [...new Set(listBranches().map((b) => b.city))].sort((a, b) => a.localeCompare(b, "tr"));
+  const addresses = await listAddresses(user.id);
+  const cities = [...new Set((await listBranches()).map((b) => b.city))].sort((a, b) => a.localeCompare(b, "tr"));
 
   return (
     <>

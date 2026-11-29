@@ -25,7 +25,7 @@ export default async function MyShipmentsPage({ searchParams }: PageProps<"/must
   const tab = sp.sekme === "gelen" ? "gelen" : "giden";
   const filter = typeof sp.durum === "string" && sp.durum in STATUS_LABEL ? (sp.durum as ShipmentStatus) : undefined;
 
-  const { sent, incoming } = listCustomerShipments(user);
+  const { sent, incoming } = await listCustomerShipments(user);
   const base = tab === "gelen" ? incoming : sent;
   const items = filter ? base.filter((s) => s.status === filter) : base;
   const statuses = [...new Set(base.map((s) => s.status))];

@@ -1,13 +1,13 @@
 import { ChevronRight, PackageOpen } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui/card";
-import { getBranch } from "@/lib/data";
+import { branchMap } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import type { Shipment } from "@/lib/types";
 import { StatusBadge } from "./status-badge";
 
 /** Gönderi listesi: masaüstünde tablo, mobilde kart görünümü */
-export function ShipmentList({
+export async function ShipmentList({
   items,
   hrefOf,
   party = "receiver",
@@ -22,6 +22,7 @@ export function ShipmentList({
 }) {
   if (items.length === 0) return <EmptyState icon={<PackageOpen size={36} />} title={emptyTitle} description={emptyText} />;
   const partyLabel = party === "receiver" ? "Alıcı" : "Gönderici";
+  const branches = await branchMap();
 
   return (
     <>
@@ -46,7 +47,7 @@ export function ShipmentList({
                 <td className="px-4 py-3 font-mono font-medium text-slate-900">{s.trackingNo}</td>
                 <td className="px-4 py-3">{s[party].name}</td>
                 <td className="px-4 py-3 text-slate-600">
-                  {getBranch(s.originBranchId)?.city} → {getBranch(s.destBranchId)?.city}
+                  {branches.get(s.originBranchId)?.city} → {branches.get(s.destBranchId)?.city}
                 </td>
                 <td className="px-4 py-3 text-slate-600">{formatDate(s.createdAt)}</td>
                 <td className="px-4 py-3">
@@ -76,7 +77,7 @@ export function ShipmentList({
                 {partyLabel}: {s[party].name}
               </p>
               <p className="text-sm text-slate-500">
-                {getBranch(s.originBranchId)?.city} → {getBranch(s.destBranchId)?.city} · {formatDate(s.createdAt)}
+                {branches.get(s.originBranchId)?.city} → {branches.get(s.destBranchId)?.city} · {formatDate(s.createdAt)}
               </p>
             </Link>
           </li>

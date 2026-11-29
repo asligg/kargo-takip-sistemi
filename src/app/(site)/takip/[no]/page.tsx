@@ -9,7 +9,7 @@ import { ProgressSteps, StatusTimeline } from "@/components/shipment/status-time
 import { TrackForm } from "@/components/shipment/track-form";
 import { LinkButton } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, EmptyState } from "@/components/ui/card";
-import { getBranch, getShipment } from "@/lib/data";
+import { branchMap, getShipment } from "@/lib/data";
 import { canEditPref } from "@/lib/delivery-pref";
 import { formatDate, maskName, normalizeTrackingNo } from "@/lib/format";
 import { routePoints } from "@/lib/route";
@@ -24,7 +24,8 @@ export async function generateMetadata({ params }: PageProps<"/takip/[no]">): Pr
 export default async function TrackingPage({ params }: PageProps<"/takip/[no]">) {
   const { no: raw } = await params;
   const no = normalizeTrackingNo(decodeURIComponent(raw));
-  const s = getShipment(no);
+  const s = await getShipment(no);
+  const [speech, points, branches] = s ? await Promise.all([shipmentSpeech(s), routePoints(s), branchMap()]) : ["", [], new Map()];
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
@@ -56,7 +57,7 @@ export default async function TrackingPage({ params }: PageProps<"/takip/[no]">)
                 <ProgressSteps shipment={s} />
               </div>
               <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
-                <SpeakButton text={shipmentSpeech(s)} />
+                <SpeakButton text={speech} />
                 {canEditPref(s) && (
                   <LinkButton href={`/teslimat-yonet/${s.trackingNo}`} variant="outline" size="sm">
                     <CalendarCog size={16} aria-hidden /> Alıcı mısınız? Teslimatı yönetin
@@ -72,7 +73,7 @@ export default async function TrackingPage({ params }: PageProps<"/takip/[no]">)
               <Card>
                 <CardHeader title="Gönderi rotası" description="Gönderinin geçtiği şubeler ve transfer merkezleri" />
                 <CardBody>
-                  <RouteMapLazy points={routePoints(s)} />
+                  <RouteMapLazy points={points} />
                 </CardBody>
               </Card>
               <Card>
@@ -99,7 +100,7 @@ export default async function TrackingPage({ params }: PageProps<"/takip/[no]">)
                     <div>
                       <dt className="text-slate-500">Çıkış → Varış</dt>
                       <dd className="font-medium text-slate-900">
-                        {getBranch(s.originBranchId)?.city} → {getBranch(s.destBranchId)?.city}
+                        {branches.get(s.originBranchId)?.city} → {branches.get(s.destBranchId)?.city}
                       </dd>
                     </div>
                   </div>

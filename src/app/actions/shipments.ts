@@ -59,25 +59,26 @@ export async function createShipmentAction(_prev: FormState, f: FormData): Promi
   if (!receiver.email) errors.receiver_email = "Bildirim ve doğrulama kodu için alıcı e-postası zorunludur.";
   if (!(weightKg > 0) || weightKg > 100) errors.weightKg = "Ağırlık 0–100 kg arasında olmalıdır.";
   if (!(desi >= 0)) errors.desi = "Desi değeri geçersiz.";
-  if (!getBranch(originBranchId)) errors.originBranchId = "Çıkış şubesi seçin.";
-  if (!getBranch(destBranchId)) errors.destBranchId = "Varış şubesi seçin.";
+  const [origin, dest] = await Promise.all([getBranch(originBranchId), getBranch(destBranchId)]);
+  if (!origin) errors.originBranchId = "Çıkış şubesi seçin.";
+  if (!dest) errors.destBranchId = "Varış şubesi seçin.";
   if (Object.keys(errors).length) {
     return { fieldErrors: errors, values: Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)])) };
   }
 
-  const sameCity = getBranch(originBranchId)!.city === getBranch(destBranchId)!.city;
-  let price = calcPrice(weightKg, desi, sameCity, getTariff()).total;
+  const sameCity = origin!.city === dest!.city;
+  let price = calcPrice(weightKg, desi, sameCity, await getTariff()).total;
   // Yeşil Kargo: müşteri biriken puanını indirim olarak kullanabilir
   let greenDiscount: number | undefined;
   if (by === "musteri" && f.get("useGreenPoints") === "on") {
     const d = maxDiscount(user.greenPoints ?? 0, price);
     if (d.tl > 0) {
-      spendGreenPoints(user.id, d.points);
+      await spendGreenPoints(user.id, d.points);
       greenDiscount = d.tl;
       price -= d.tl;
     }
   }
-  const s = createShipment({
+  const s = await createShipment({
     greenDiscount,
     customerId: by === "musteri" ? user.id : undefined,
     sender,
@@ -88,7 +89,7 @@ export async function createShipmentAction(_prev: FormState, f: FormData): Promi
     destBranchId,
   });
   // Şubede oluşturulan gönderi doğrudan şubeye teslim alınmış sayılır
-  if (by === "sube") updateStatus(s.trackingNo, "SUBEYE_TESLIM", originBranchId, "Gönderi şubede kabul edildi.");
+  if (by === "sube") await updateStatus(s.trackingNo, "SUBEYE_TESLIM", originBranchId, "Gönderi şubede kabul edildi.");
 
   revalidatePath("/", "layout");
   redirect(by === "sube" ? `/sube/gonderi/${s.trackingNo}?yeni=1` : `/musteri/gonderi/${s.trackingNo}?yeni=1`);
@@ -99,14 +100,14 @@ export async function updateStatusAction(_prev: FormState, f: FormData): Promise
   const user = await requireRole("sube");
   const no = String(f.get("trackingNo"));
   const status = String(f.get("status")) as ShipmentStatus;
-  const s = getShipment(no);
+  const s = await getShipment(no);
   if (!s) return { error: "Gönderi bulunamadı." };
   if (!BRANCH_NEXT[s.status]?.includes(status)) return { error: "Bu gönderi için seçilen durum geçişine izin verilmiyor." };
 
   let branchId = user.branchId;
   if (status === "TRANSFER_MERKEZINDE") branchId = String(f.get("transferId") || "") || undefined;
   if (status === "VARIS_SUBESINDE") branchId = s.destBranchId;
-  updateStatus(no, status, branchId, String(f.get("note") ?? "") || undefined);
+  await updateStatus(no, status, branchId, String(f.get("note") ?? "") || undefined);
   revalidatePath("/", "layout");
   return { values: { ok: "1", trackingNo: no } };
 }
@@ -116,9 +117,9 @@ export async function assignCourierAction(_prev: FormState, f: FormData): Promis
   await requireRole("sube");
   const courierId = String(f.get("courierId") ?? "");
   const nos = f.getAll("trackingNo").map(String);
-  if (!getUser(courierId)) return { error: "Lütfen bir kurye seçin." };
+  if ((await getUser(courierId))?.role !== "kurye") return { error: "Lütfen bir kurye seçin." };
   if (nos.length === 0) return { error: "En az bir gönderi seçin." };
-  assignCourier(nos, courierId);
+  await assignCourier(nos, courierId);
   revalidatePath("/", "layout");
   return { values: { ok: String(nos.length) } };
 }
@@ -128,9 +129,9 @@ export async function deliverAction(_prev: FormState, f: FormData): Promise<Form
   const user = await requireRole("kurye");
   const no = String(f.get("trackingNo"));
   const code = String(f.get("code") ?? "").replace(/\D/g, "");
-  if (getShipment(no)?.courierId !== user.id) return { error: "Bu gönderi size atanmamış." };
+  if ((await getShipment(no))?.courierId !== user.id) return { error: "Bu gönderi size atanmamış." };
   if (code.length !== 6) return { fieldErrors: { code: "Doğrulama kodu 6 haneli olmalıdır." } };
-  const r = completeDelivery(no, code);
+  const r = await completeDelivery(no, code);
   if (!r.ok) return { error: r.error };
   revalidatePath("/", "layout");
   redirect(`/kurye?teslim=${no}`);
@@ -141,10 +142,10 @@ export async function branchDeliverAction(_prev: FormState, f: FormData): Promis
   const user = await requireRole("sube");
   const no = String(f.get("trackingNo"));
   const code = String(f.get("code") ?? "").replace(/\D/g, "");
-  const s = getShipment(no);
+  const s = await getShipment(no);
   if (!s || s.destBranchId !== user.branchId || !isPickupReady(s)) return { error: "Bu gönderi şubenizde teslime hazır değil." };
   if (code.length !== 6) return { fieldErrors: { code: "Doğrulama kodu 6 haneli olmalıdır." } };
-  const r = completeDelivery(no, code, "sube");
+  const r = await completeDelivery(no, code, "sube");
   if (!r.ok) return { error: r.error };
   revalidatePath("/", "layout");
   redirect(`/sube/gonderi/${no}?teslim=1`);
@@ -158,7 +159,7 @@ const OPTIONS: DeliveryOption[] = ["ADRES", "BASKA_GUN", "SUBEDEN", "KOMSU", "YE
  */
 export async function setDeliveryPrefAction(_prev: FormState, f: FormData): Promise<FormState> {
   const no = String(f.get("trackingNo"));
-  const s = getShipment(no);
+  const s = await getShipment(no);
   if (!s) return { error: "Gönderi bulunamadı." };
   if (!canEditPref(s)) return { error: "Kargonuz dağıtıma çıktığı için teslimat tercihi artık değiştirilemez." };
 
@@ -177,7 +178,7 @@ export async function setDeliveryPrefAction(_prev: FormState, f: FormData): Prom
   if (option === "BASKA_GUN" && !nextWorkdays().includes(date)) return { fieldErrors: { date: "Listeden bir gün seçin." }, values };
   if (option === "KOMSU" && neighbor.length < 5) return { fieldErrors: { neighbor: "Komşunuzun adını ve kapı numarasını yazın." }, values };
 
-  setDeliveryPref(no, { option, date: option === "BASKA_GUN" ? date : undefined, neighbor: option === "KOMSU" ? neighbor : undefined });
+  await setDeliveryPref(no, { option, date: option === "BASKA_GUN" ? date : undefined, neighbor: option === "KOMSU" ? neighbor : undefined });
   revalidatePath("/", "layout");
   return { values: { ...values, ok: "1" } };
 }
@@ -188,22 +189,25 @@ export async function failDeliveryAction(_prev: FormState, f: FormData): Promise
   const no = String(f.get("trackingNo"));
   const reason = String(f.get("reason") ?? "");
   const detail = String(f.get("detail") ?? "").trim();
-  if (getShipment(no)?.courierId !== user.id) return { error: "Bu gönderi size atanmamış." };
+  if ((await getShipment(no))?.courierId !== user.id) return { error: "Bu gönderi size atanmamış." };
   if (!reason) return { fieldErrors: { reason: "Bir neden seçin." } };
   if (reason === "Diğer" && detail.length < 5) return { fieldErrors: { detail: "Lütfen açıklama yazın." } };
-  failDelivery(no, detail ? `${reason}: ${detail}` : reason);
+  await failDelivery(no, detail ? `${reason}: ${detail}` : reason);
   revalidatePath("/", "layout");
   redirect(`/kurye?basarisiz=${no}`);
 }
 
 /** Teslimat ve kurye puanlama (FR-18) */
 export async function rateAction(_prev: FormState, f: FormData): Promise<FormState> {
-  await requireRole("musteri");
+  const user = await requireRole("musteri");
   const no = String(f.get("trackingNo"));
+  const s = await getShipment(no);
+  // Yalnızca gönderinin sahibi veya alıcısı puanlayabilir
+  if (!s || (s.customerId !== user.id && s.receiver.email?.toLowerCase() !== user.email.toLowerCase())) return { error: "Bu gönderiyi puanlama yetkiniz yok." };
   const delivery = Number(f.get("delivery"));
   const courier = Number(f.get("courier"));
   if (!(delivery >= 1 && delivery <= 5) || !(courier >= 1 && courier <= 5)) return { error: "Lütfen her iki puanı da 1–5 arasında seçin." };
-  rateShipment(no, { delivery, courier, comment: String(f.get("comment") ?? "").trim() || undefined });
+  await rateShipment(no, { delivery, courier, comment: String(f.get("comment") ?? "").trim() || undefined });
   revalidatePath("/", "layout");
   return { values: { ok: "1" } };
 }

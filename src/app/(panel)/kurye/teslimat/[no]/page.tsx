@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Teslimat" };
 export default async function DeliveryPage({ params }: PageProps<"/kurye/teslimat/[no]">) {
   const user = await requireRole("kurye");
   const { no } = await params;
-  const s = getShipment(no);
+  const s = await getShipment(no);
 
   if (!s || s.courierId !== user.id) {
     return (
@@ -30,6 +30,8 @@ export default async function DeliveryPage({ params }: PageProps<"/kurye/teslima
       />
     );
   }
+
+  const [dest, demoCode] = await Promise.all([getBranch(s.destBranchId), demoDeliveryCode(s.trackingNo)]);
 
   return (
     <div className="mx-auto max-w-xl">
@@ -54,7 +56,7 @@ export default async function DeliveryPage({ params }: PageProps<"/kurye/teslima
           </p>
           {s.status === "DAGITIMDA" && (
             <a
-              href={googleMapsTo(stopOf(s, getBranch(s.destBranchId)!))}
+              href={googleMapsTo(stopOf(s, dest!))}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
@@ -77,7 +79,7 @@ export default async function DeliveryPage({ params }: PageProps<"/kurye/teslima
         <Card>
           <CardHeader title="Teslimatı tamamla" description="Alıcıdan, e-postasına gönderilen 6 haneli kodu isteyin." />
           <CardBody className="space-y-4">
-            <DeliverForm trackingNo={s.trackingNo} demoCode={demoDeliveryCode(s.trackingNo)} />
+            <DeliverForm trackingNo={s.trackingNo} demoCode={demoCode} />
             <div className="relative py-2 text-center text-xs text-slate-400">
               <span className="relative z-10 bg-white px-2">teslim edilemiyorsa</span>
               <span className="absolute inset-x-0 top-1/2 border-t border-slate-200" aria-hidden />

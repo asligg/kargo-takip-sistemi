@@ -17,7 +17,8 @@ export default async function AdminShipments({ searchParams }: PageProps<"/yonet
   const durum = typeof sp.durum === "string" ? sp.durum : "";
   const sube = typeof sp.sube === "string" ? sp.sube : "";
 
-  const items = listShipments().filter(
+  const branchOptions = (await listBranches()).filter((b) => b.type === "sube");
+  const items = (await listShipments()).filter(
     (s) =>
       (!q || s.trackingNo.includes(q) || s.receiver.name.toUpperCase().includes(q) || s.sender.name.toUpperCase().includes(q)) &&
       (!durum || s.status === durum) &&
@@ -40,7 +41,7 @@ export default async function AdminShipments({ searchParams }: PageProps<"/yonet
         <label className="sr-only" htmlFor="sube">Şube</label>
         <Select id="sube" name="sube" defaultValue={sube}>
           <option value="">Tüm şubeler</option>
-          {listBranches().filter((b) => b.type === "sube").map((b) => (
+          {branchOptions.map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}
         </Select>

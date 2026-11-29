@@ -18,12 +18,13 @@ export default async function CustomerShipmentPage({ params, searchParams }: Pag
   const user = await requireRole("musteri");
   const { no } = await params;
   const { yeni } = await searchParams;
-  const s = getShipment(no);
+  const s = await getShipment(no);
 
   const isSender = s?.customerId === user.id;
   const isReceiver = s?.receiver.email?.toLowerCase() === user.email.toLowerCase();
   // Müşteri yalnızca kendisine ait gönderileri görebilir (gizlilik)
   if (!s || (!isSender && !isReceiver)) notFound();
+  const [speech, label] = await Promise.all([shipmentSpeech(s), labelData(s)]);
 
   return (
     <>
@@ -40,7 +41,7 @@ export default async function CustomerShipmentPage({ params, searchParams }: Pag
         }
       />
       <div className="mb-6">
-        <SpeakButton text={shipmentSpeech(s)} />
+        <SpeakButton text={speech} />
       </div>
       {yeni && (
         <div className="mb-6">
@@ -73,7 +74,7 @@ export default async function CustomerShipmentPage({ params, searchParams }: Pag
                 }
               />
               <CardBody>
-                <QrLabel data={labelData(s)} />
+                <QrLabel data={label} />
               </CardBody>
             </Card>
           )}

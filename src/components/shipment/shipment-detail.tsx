@@ -1,4 +1,4 @@
-import { getBranch, getUser } from "@/lib/data";
+import { branchMap, getUser } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { formatTL } from "@/lib/price";
 import type { Party, Shipment } from "@/lib/types";
@@ -7,7 +7,8 @@ import type { LabelData } from "./qr-label";
 import { StatusBadge } from "./status-badge";
 import { StatusTimeline } from "./status-timeline";
 
-export function labelData(s: Shipment): LabelData {
+export async function labelData(s: Shipment): Promise<LabelData> {
+  const branches = await branchMap();
   return {
     trackingNo: s.trackingNo,
     senderName: s.sender.name,
@@ -16,8 +17,8 @@ export function labelData(s: Shipment): LabelData {
     receiverAddress: `${s.receiver.address}, ${s.receiver.district}`,
     receiverCity: s.receiver.city,
     receiverPhone: s.receiver.phone,
-    originBranch: getBranch(s.originBranchId)?.city ?? "",
-    destBranch: getBranch(s.destBranchId)?.name ?? "",
+    originBranch: branches.get(s.originBranchId)?.city ?? "",
+    destBranch: branches.get(s.destBranchId)?.name ?? "",
     weight: `${s.pkg.weightKg} kg · ${s.pkg.desi} desi`,
   };
 }
@@ -37,8 +38,8 @@ function PartyBlock({ title, p }: { title: string; p: Party }) {
 }
 
 /** Yetkili kullanıcılar için tam gönderi bilgisi (müşteri, şube, yönetici ekranlarında ortak) */
-export function ShipmentInfo({ s }: { s: Shipment }) {
-  const courier = s.courierId ? getUser(s.courierId) : undefined;
+export async function ShipmentInfo({ s }: { s: Shipment }) {
+  const [courier, branches] = await Promise.all([s.courierId ? getUser(s.courierId) : undefined, branchMap()]);
   return (
     <Card>
       <CardHeader title="Gönderi bilgileri" action={<StatusBadge status={s.status} />} />
@@ -58,7 +59,7 @@ export function ShipmentInfo({ s }: { s: Shipment }) {
           <div>
             <dt className="text-slate-500">Çıkış → Varış şubesi</dt>
             <dd className="font-medium text-slate-900">
-              {getBranch(s.originBranchId)?.name} → {getBranch(s.destBranchId)?.name}
+              {branches.get(s.originBranchId)?.name} → {branches.get(s.destBranchId)?.name}
             </dd>
           </div>
           <div>

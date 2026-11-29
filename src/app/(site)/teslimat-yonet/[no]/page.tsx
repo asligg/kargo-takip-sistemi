@@ -17,8 +17,9 @@ export const metadata: Metadata = { title: "Teslimatı Yönet" };
 export default async function ManageDeliveryPage({ params }: PageProps<"/teslimat-yonet/[no]">) {
   const { no: raw } = await params;
   const no = normalizeTrackingNo(decodeURIComponent(raw));
-  const s = getShipment(no);
+  const s = await getShipment(no);
   const user = await getSessionUser();
+  const dest = s ? await getBranch(s.destBranchId) : undefined;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
@@ -38,7 +39,7 @@ export default async function ManageDeliveryPage({ params }: PageProps<"/teslima
               <div>
                 <p className="font-mono text-lg font-bold text-slate-900">{s.trackingNo}</p>
                 <p className="text-sm text-slate-500">
-                  Alıcı: {maskName(s.receiver.name)} · Varış: {getBranch(s.destBranchId)?.name} · Tahmini teslim: {formatDate(s.estimatedDelivery)}
+                  Alıcı: {maskName(s.receiver.name)} · Varış: {dest?.name} · Tahmini teslim: {formatDate(s.estimatedDelivery)}
                 </p>
               </div>
               <StatusBadge status={s.status} />

@@ -62,8 +62,8 @@ function DeliveryCard({ s, stop }: { s: Shipment; stop?: number }) {
 export default async function CourierHome({ searchParams }: PageProps<"/kurye">) {
   const user = await requireRole("kurye");
   const { teslim, basarisiz } = await searchParams;
-  const all = listCourierShipments(user.id);
-  const branch = getBranch(user.branchId!)!;
+  const all = await listCourierShipments(user.id);
+  const branch = (await getBranch(user.branchId!))!;
   // Dağıtımdaki gönderiler en kısa rota sırasına göre dizilir
   const route = optimizeCourierRoute(branch, all.filter((s) => s.status === "DAGITIMDA"));
   const active = route.stops.map((st) => st.shipment);

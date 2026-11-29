@@ -1,5 +1,5 @@
 import { CheckCircle2, Circle, XCircle } from "lucide-react";
-import { getBranch } from "@/lib/data";
+import { branchMap } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { MAIN_FLOW, STATUS_LABEL, flowIndex } from "@/lib/status";
 import type { Shipment } from "@/lib/types";
@@ -38,12 +38,13 @@ export function ProgressSteps({ shipment }: { shipment: Shipment }) {
 }
 
 /** Tarih–saat–konum bilgisiyle durum geçmişi (FR-09) */
-export function StatusTimeline({ shipment }: { shipment: Shipment }) {
+export async function StatusTimeline({ shipment }: { shipment: Shipment }) {
   const items = [...shipment.history].reverse();
+  const branches = await branchMap();
   return (
     <ol className="relative space-y-6 border-l-2 border-slate-200 pl-6">
       {items.map((e, i) => {
-        const branch = e.branchId ? getBranch(e.branchId) : undefined;
+        const branch = e.branchId ? branches.get(e.branchId) : undefined;
         const bad = e.status === "TESLIM_EDILEMEDI";
         return (
           <li key={`${e.status}-${e.date}`} className="relative">

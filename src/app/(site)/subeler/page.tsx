@@ -5,8 +5,8 @@ import { listBranches } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Şubeler" };
 
-export default function BranchesPage() {
-  const branches = listBranches();
+export default async function BranchesPage() {
+  const branches = await listBranches();
   const cities = [...new Set(branches.map((b) => b.city))].sort((a, b) => a.localeCompare(b, "tr"));
   return (
     <div className="mx-auto max-w-5xl px-4 py-12">

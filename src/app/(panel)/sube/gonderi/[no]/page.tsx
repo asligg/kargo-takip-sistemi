@@ -18,7 +18,7 @@ export default async function BranchShipmentPage({ params, searchParams }: PageP
   const user = await requireRole("sube");
   const { no } = await params;
   const { yeni, teslim } = await searchParams;
-  const s = getShipment(no);
+  const s = await getShipment(no);
 
   if (!s) {
     return (
@@ -34,9 +34,10 @@ export default async function BranchShipmentPage({ params, searchParams }: PageP
     );
   }
 
-  const transfers = listBranches()
+  const transfers = (await listBranches())
     .filter((b) => b.type === "transfer")
     .map((b) => ({ id: b.id, name: b.name }));
+  const [demoCode, label] = await Promise.all([demoDeliveryCode(s.trackingNo), labelData(s)]);
 
   return (
     <>
@@ -72,7 +73,7 @@ export default async function BranchShipmentPage({ params, searchParams }: PageP
             <Card className="border-emerald-300">
               <CardHeader title="Şubeden teslim et" description="Alıcı kargoyu şubeden almayı seçti. E-postasına gelen 6 haneli kodu isteyin." />
               <CardBody>
-                <DeliverForm trackingNo={s.trackingNo} demoCode={demoDeliveryCode(s.trackingNo)} at="sube" />
+                <DeliverForm trackingNo={s.trackingNo} demoCode={demoCode} at="sube" />
               </CardBody>
             </Card>
           )}
@@ -85,7 +86,7 @@ export default async function BranchShipmentPage({ params, searchParams }: PageP
           <Card>
             <CardHeader title="Kargo etiketi" />
             <CardBody>
-              <QrLabel data={labelData(s)} />
+              <QrLabel data={label} />
             </CardBody>
           </Card>
         </div>

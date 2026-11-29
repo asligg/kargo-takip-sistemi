@@ -1,0 +1,224 @@
+// Kargo Takip Sistemi (Yeşil Kargo) — PostgreSQL veritabanı şeması
+// Tablolar, Gereksinim Analizi Raporu'ndaki veri gereksinimlerine karşılık gelir.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  musteri
+  sube
+  kurye
+  yonetici
+}
+
+enum BranchType {
+  sube
+  transfer
+}
+
+enum ShipmentStatus {
+  OLUSTURULDU
+  SUBEYE_TESLIM
+  TRANSFER_MERKEZINDE
+  VARIS_SUBESINDE
+  DAGITIMDA
+  TESLIM_EDILDI
+  TESLIM_EDILEMEDI
+  IADE
+}
+
+enum PackageType {
+  dosya
+  koli
+}
+
+enum DeliveryOption {
+  ADRES
+  BASKA_GUN
+  SUBEDEN
+  KOMSU
+  YESIL_GUN
+}
+
+/// 1. Kullanıcı: müşteri, şube personeli, kurye ve yönetici hesapları
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  phone        String
+  role         Role
+  passwordHash String
+  active       Boolean   @default(true)
+  greenPoints  Int       @default(0)
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime  @default(now())
+
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id])
+
+  addresses        Address[]
+  sentShipments    Shipment[] @relation("CustomerShipments")
+  courierShipments Shipment[] @relation("CourierShipments")
+
+  @@index([role])
+}
+
+/// 2. Adres defteri (müşteriye ait kayıtlı adresler)
+model Address {
+  id       String  @id @default(cuid())
+  title    String
+  name     String
+  phone    String
+  email    String?
+  city     String
+  district String
+  address  String
+  lat      Float?
+  lng      Float?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// 3. Şube ve transfer merkezi
+model Branch {
+  id       String     @id @default(cuid())
+  name     String
+  city     String
+  type     BranchType
+  address  String
+  phone    String
+  lat      Float
+  lng      Float
+  greenDay Int? // yeşil teslimat günü (1 = Pazartesi … 5 = Cuma)
+
+  staff        User[]
+  outgoing     Shipment[]    @relation("OriginBranch")
+  incoming     Shipment[]    @relation("DestBranch")
+  statusEvents StatusEvent[]
+}
+
+/// 4–5. Gönderi ve paket bilgisi
+model Shipment {
+  trackingNo String         @id // KT + YYYYMMDD + sıra
+  status     ShipmentStatus @default(OLUSTURULDU)
+  createdAt  DateTime       @default(now())
+  estimatedDelivery String // YYYY-MM-DD
+
+  senderName     String
+  senderPhone    String
+  senderEmail    String?
+  senderCity     String
+  senderDistrict String
+  senderAddress  String
+
+  receiverName     String
+  receiverPhone    String
+  receiverEmail    String?
+  receiverCity     String
+  receiverDistrict String
+  receiverAddress  String
+  receiverLat      Float?
+  receiverLng      Float?
+
+  packageType PackageType
+  weightKg    Float
+  desi        Float
+  description String?
+
+  price         Float
+  greenDiscount Float?
+  greenAwarded  Int?
+
+  customerId     String?
+  customer       User?   @relation("CustomerShipments", fields: [customerId], references: [id])
+  courierId      String?
+  courier        User?   @relation("CourierShipments", fields: [courierId], references: [id])
+  originBranchId String
+  originBranch   Branch  @relation("OriginBranch", fields: [originBranchId], references: [id])
+  destBranchId   String
+  destBranch     Branch  @relation("DestBranch", fields: [destBranchId], references: [id])
+
+  history      StatusEvent[]
+  deliveryCode DeliveryCode?
+  deliveryPref DeliveryPreference?
+  rating       Rating?
+  mails        Notification[]
+
+  @@index([customerId])
+  @@index([courierId])
+  @@index([destBranchId, status])
+  @@index([receiverEmail])
+}
+
+/// 6. Durum geçmişi — kayıtlar silinmez, yalnızca eklenir
+model StatusEvent {
+  id     Int            @id @default(autoincrement())
+  status ShipmentStatus
+  date   DateTime       @default(now())
+  note   String?
+
+  trackingNo String
+  shipment   Shipment @relation(fields: [trackingNo], references: [trackingNo], onDelete: Cascade)
+  branchId   String?
+  branch     Branch?  @relation(fields: [branchId], references: [id])
+
+  @@index([trackingNo, date])
+}
+
+/// 7. Teslimat doğrulama kodu (6 haneli, en fazla 3 hatalı deneme)
+model DeliveryCode {
+  trackingNo String   @id
+  shipment   Shipment @relation(fields: [trackingNo], references: [trackingNo], onDelete: Cascade)
+  code       String
+  attempts   Int      @default(0)
+  createdAt  DateTime @default(now())
+}
+
+/// Alıcının teslimat tercihi ("Kargom yolda, planım değişti")
+model DeliveryPreference {
+  trackingNo String         @id
+  shipment   Shipment       @relation(fields: [trackingNo], references: [trackingNo], onDelete: Cascade)
+  option     DeliveryOption
+  date       String? // YYYY-MM-DD
+  neighbor   String?
+  updatedAt  DateTime       @default(now())
+}
+
+/// 8. Ücret tarifesi (desi aralıkları)
+model TariffRow {
+  id      String @id
+  label   String
+  minDesi Float
+  maxDesi Float?
+  price   Float
+}
+
+/// 9. Bildirim kaydı (alıcıya gönderilen e-postalar)
+model Notification {
+  id         Int      @id @default(autoincrement())
+  to         String
+  subject    String
+  date       DateTime @default(now())
+  trackingNo String?
+  shipment   Shipment? @relation(fields: [trackingNo], references: [trackingNo], onDelete: SetNull)
+}
+
+/// 10. Puanlama (yalnızca teslim edilen gönderiye bir kez)
+model Rating {
+  trackingNo String   @id
+  shipment   Shipment @relation(fields: [trackingNo], references: [trackingNo], onDelete: Cascade)
+  delivery   Int // 1–5
+  courier    Int // 1–5
+  comment    String?
+  createdAt  DateTime @default(now())
+}

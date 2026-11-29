@@ -9,11 +9,11 @@ export const metadata: Metadata = { title: "Gönderi Kabul" };
 /** Şubeye gelen müşterinin gönderisini personel oluşturur (FR-05) */
 export default async function BranchCreatePage() {
   const user = await requireRole("sube");
-  const branch = getBranch(user.branchId!)!;
+  const [branch, branches, tariff] = await Promise.all([getBranch(user.branchId!).then((b) => b!), listBranches(), getTariff()]);
   return (
     <>
       <PageHeader title="Gönderi Kabul" description={`${branch.name} — şubeye getirilen gönderiyi kaydedin.`} />
-      <ShipmentForm by="sube" branches={listBranches()} tariff={getTariff()} fixedOriginId={branch.id} defaultSender={{ city: branch.city }} />
+      <ShipmentForm by="sube" branches={branches} tariff={tariff} fixedOriginId={branch.id} defaultSender={{ city: branch.city }} />
     </>
   );
 }

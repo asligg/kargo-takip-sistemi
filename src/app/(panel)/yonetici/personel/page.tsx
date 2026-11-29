@@ -3,7 +3,7 @@ import { toggleUserAction } from "@/app/actions/admin";
 import { StaffForm } from "@/components/forms/admin-forms";
 import { PageHeader } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth";
-import { getBranch, listBranches, listUsers } from "@/lib/data";
+import { branchMap, listBranches, listUsers } from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/nav";
 
 export const metadata: Metadata = { title: "Personel ve Kuryeler" };
@@ -11,8 +11,9 @@ export const metadata: Metadata = { title: "Personel ve Kuryeler" };
 /** Personel ve kurye hesaplarının yönetimi (FR-19) */
 export default async function AdminStaff() {
   await requireRole("yonetici");
-  const users = listUsers().filter((u) => u.role !== "yonetici");
-  const branches = listBranches()
+  const users = (await listUsers()).filter((u) => u.role !== "yonetici");
+  const branchById = await branchMap();
+  const branches = (await listBranches())
     .filter((b) => b.type === "sube")
     .map((b) => ({ id: b.id, name: b.name }));
 
@@ -42,7 +43,7 @@ export default async function AdminStaff() {
                 <td className="px-4 py-3 font-medium text-slate-900">{u.name}</td>
                 <td className="px-4 py-3">{ROLE_LABEL[u.role]}</td>
                 <td className="px-4 py-3 text-slate-600">{u.email}</td>
-                <td className="px-4 py-3 text-slate-600">{u.branchId ? getBranch(u.branchId)?.name : "—"}</td>
+                <td className="px-4 py-3 text-slate-600">{(u.branchId && branchById.get(u.branchId)?.name) || "—"}</td>
                 <td className="px-4 py-3">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${u.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
                     {u.active ? "Aktif" : "Pasif"}

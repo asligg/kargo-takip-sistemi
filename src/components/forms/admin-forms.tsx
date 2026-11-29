@@ -71,7 +71,7 @@ export function StaffForm({ branches }: { branches: { id: string; name: string }
     <Toggle label="Personel / Kurye Ekle">
       {(close) => (
         <form action={action} className="grid w-full gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
-          {v.ok && <div className="sm:col-span-2"><Alert tone="success">Hesap oluşturuldu. Giriş bilgileri kullanıcıya e-postayla iletilecektir.</Alert></div>}
+          {v.ok && <div className="sm:col-span-2"><Alert tone="success">Hesap oluşturuldu. Geçici parolayı kullanıcıya iletin.</Alert></div>}
           <Field label="Ad Soyad" htmlFor="s-name" error={fe.name} required>
             <Input id="s-name" name="name" defaultValue={v.name} aria-invalid={!!fe.name} />
           </Field>
@@ -87,7 +87,10 @@ export function StaffForm({ branches }: { branches: { id: string; name: string }
           <Field label="Telefon" htmlFor="s-phone" error={fe.phone} required>
             <Input id="s-phone" name="phone" type="tel" defaultValue={v.phone} aria-invalid={!!fe.phone} />
           </Field>
-          <Field label="Şube" htmlFor="s-branch" error={fe.branchId} required className="sm:col-span-2">
+          <Field label="Geçici parola" htmlFor="s-password" error={fe.password} required hint="En az 8 karakter">
+            <Input id="s-password" name="password" type="password" autoComplete="new-password" aria-invalid={!!fe.password} />
+          </Field>
+          <Field label="Şube" htmlFor="s-branch" error={fe.branchId} required>
             <Select id="s-branch" name="branchId" defaultValue={v.branchId ?? ""} aria-invalid={!!fe.branchId}>
               <option value="">Seçin</option>
               {branches.map((b) => (

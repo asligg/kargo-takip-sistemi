@@ -14,12 +14,13 @@ export const metadata: Metadata = { title: "Dashboard" };
 /** Yönetici özet ekranı (FR-21) */
 export default async function AdminDashboard() {
   await requireRole("yonetici");
-  const shipments = listShipments();
-  const counts = statusCounts();
-  const perf = courierPerformance();
+  const shipments = await listShipments();
+  const counts = await statusCounts();
+  const branchCount = (await listBranches()).length;
+  const perf = await courierPerformance();
   const rated = shipments.filter((s) => s.rating);
   const avg = rated.length ? (rated.reduce((t, s) => t + s.rating!.delivery, 0) / rated.length).toFixed(1) : "—";
-  const green = greenStats();
+  const green = await greenStats();
   // Son ayın değeri: geçmiş toplam (örnek veri) + sistemdeki gönderilerden hesaplanan gerçek tasarruf
   const monthly = GREEN_MONTHLY.map((m, i) => (i === GREEN_MONTHLY.length - 1 ? { ...m, tasarruf: Math.round(m.tasarruf + green.saved) } : m));
   const pie = (Object.keys(counts) as ShipmentStatus[]).map((k) => ({ name: STATUS_LABEL[k], value: counts[k] }));
@@ -30,7 +31,7 @@ export default async function AdminDashboard() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Toplam gönderi" value={shipments.length} icon={<Package size={18} />} hint="Sistemdeki kayıtlı gönderiler" />
         <StatCard label="Dağıtımda" value={counts.DAGITIMDA ?? 0} icon={<Truck size={18} />} hint="Şu an kuryelerde" />
-        <StatCard label="Şube / transfer merkezi" value={listBranches().length} icon={<Building2 size={18} />} />
+        <StatCard label="Şube / transfer merkezi" value={branchCount} icon={<Building2 size={18} />} />
         <StatCard label="Ortalama memnuniyet" value={avg} icon={<Star size={18} />} hint={`${rated.length} değerlendirme`} />
       </div>
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">

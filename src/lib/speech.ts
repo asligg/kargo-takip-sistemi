@@ -10,9 +10,9 @@ const spell = (no: string) => no.split("").join(" ");
  * Erişilebilir takip modu için gönderi durumunun sesli okunacak özeti (Web Speech API).
  * Takip sayfası herkese açık olduğundan adlar burada da kısaltılır.
  */
-export function shipmentSpeech(s: Shipment): string {
+export async function shipmentSpeech(s: Shipment): Promise<string> {
   const last = s.history.at(-1)!;
-  const branch = last.branchId ? getBranch(last.branchId)?.name : undefined;
+  const branch = (await getBranch(last.branchId))?.name;
   const parts = [
     `${spell(s.trackingNo)} numaralı kargonuzun durumu: ${STATUS_LABEL[s.status]}.`,
     `Son hareket ${formatDateTime(last.date)}${branch ? `, ${branch}` : ""}.`,

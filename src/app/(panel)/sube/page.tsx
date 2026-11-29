@@ -11,9 +11,9 @@ export const metadata: Metadata = { title: "Şube Paneli" };
 
 export default async function BranchHome() {
   const user = await requireRole("sube");
-  const branch = getBranch(user.branchId!)!;
-  const { here, awaitingAssign, awaitingPickup, outForDelivery } = listBranchShipments(branch.id);
-  const mails = listOutbox().slice(0, 5);
+  const branch = (await getBranch(user.branchId!))!;
+  const { here, awaitingAssign, awaitingPickup, outForDelivery } = await listBranchShipments(branch.id);
+  const mails = (await listOutbox()).slice(0, 5);
 
   return (
     <>

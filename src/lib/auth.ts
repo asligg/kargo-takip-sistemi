@@ -1,16 +1,16 @@
 /**
  * Oturum yönetimi ve kullanıcı giriş doğrulama (FR-01..FR-03, NFR-10).
  *
- * - Parolalar bcrypt ile özetlenerek saklanır; düz metin parola tutulmaz.
+ * - Parolalar bcrypt ile özetlenerek veritabanında (User.passwordHash) saklanır; düz metin parola tutulmaz.
  * - Oturum çerezi, kullanıcı kimliği + bitiş zamanı + HMAC-SHA256 imzasından oluşur.
  *   İmza SESSION_SECRET ile atıldığı için çerez istemcide değiştirilirse geçersiz sayılır.
- * - Aynı e-posta için art arda hatalı girişler sınırlandırılır (kaba kuvvet saldırısına karşı).
+ * - Art arda hatalı girişler sınırlandırılır (kaba kuvvet saldırısına karşı); sayaç User tablosunda tutulur.
  */
 import bcrypt from "bcryptjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getUser } from "./data";
+import { getCredentials, getUser, setLoginState } from "./data";
 import type { Role, User } from "./types";
 
 export const SESSION_COOKIE = "kt_session";
@@ -21,46 +21,39 @@ const SECRET = process.env.SESSION_SECRET || "gelistirme-ortami-icin-gizli-anaht
 
 /* ---------------- Parola özetleme ---------------- */
 
-/** Demo hesapların ortak parolası (README'de belirtilir) */
-export const DEMO_PASSWORD = "demo1234";
+export const hashPassword = (password: string) => bcrypt.hash(password, 10);
 
-const g = globalThis as unknown as { __ktHashes?: Record<string, string>; __ktDemoHash?: string; __ktLoginFails?: Record<string, { count: number; until: number }> };
-/** Kullanıcı kimliği → bcrypt özeti (gerçekleştirim aşamasında veritabanındaki passwordHash sütunu) */
-const hashes: Record<string, string> = (g.__ktHashes ??= {});
-const demoHash = (g.__ktDemoHash ??= bcrypt.hashSync(DEMO_PASSWORD, 10));
-
-export async function setPassword(userId: string, password: string) {
-  hashes[userId] = await bcrypt.hash(password, 10);
-}
-
-export async function verifyPassword(userId: string, password: string): Promise<boolean> {
-  return bcrypt.compare(password, hashes[userId] ?? demoHash);
-}
-
-/* ---------------- Hatalı giriş sınırı ---------------- */
+/* ---------------- Giriş doğrulama ve hatalı giriş sınırı ---------------- */
 
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
-const fails = (g.__ktLoginFails ??= {});
 
-/** Hesap geçici olarak kilitliyse kalan dakikayı döndürür */
-export function lockedMinutes(email: string): number {
-  const f = fails[email.toLowerCase()];
-  if (!f || f.until <= Date.now()) return 0;
-  return Math.ceil((f.until - Date.now()) / 60000);
-}
+export type LoginCheck =
+  | { ok: true; userId: string }
+  | { ok: false; reason: "invalid"; attemptsLeft: number }
+  | { ok: false; reason: "locked"; minutes: number };
 
-export function recordLoginFail(email: string): number {
-  const key = email.toLowerCase();
-  let f = fails[key];
-  if (!f || (f.until && f.until <= Date.now())) f = fails[key] = { count: 0, until: 0 }; // kilit süresi dolduysa sayaç sıfırlanır
-  f.count += 1;
-  if (f.count >= MAX_FAILS) f.until = Date.now() + LOCK_MINUTES * 60000;
-  return Math.max(0, MAX_FAILS - f.count);
-}
-
-export function clearLoginFails(email: string) {
-  delete fails[email.toLowerCase()];
+/**
+ * E-posta ve parolayı doğrular (loginUser).
+ * Parola, veritabanındaki bcrypt özetiyle karşılaştırılır; art arda 5 hatalı girişte hesap 15 dakika kilitlenir.
+ * Kayıtlı olmayan e-postada da aynı hata mesajı verilir (hangi e-postaların kayıtlı olduğu belli olmaz).
+ */
+export async function checkCredentials(email: string, password: string): Promise<LoginCheck> {
+  const c = await getCredentials(email);
+  if (!c) return { ok: false, reason: "invalid", attemptsLeft: MAX_FAILS };
+  if (c.lockedUntil && c.lockedUntil.getTime() > Date.now()) {
+    return { ok: false, reason: "locked", minutes: Math.ceil((c.lockedUntil.getTime() - Date.now()) / 60000) };
+  }
+  if (await bcrypt.compare(password, c.passwordHash)) {
+    if (c.failedLogins || c.lockedUntil) await setLoginState(c.id, 0, null);
+    return { ok: true, userId: c.id };
+  }
+  // Kilit süresi dolmuşsa sayaç baştan başlar
+  const fails = (c.lockedUntil ? 0 : c.failedLogins) + 1;
+  const lock = fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MINUTES * 60000) : null;
+  await setLoginState(c.id, lock ? 0 : fails, lock);
+  if (lock) return { ok: false, reason: "locked", minutes: LOCK_MINUTES };
+  return { ok: false, reason: "invalid", attemptsLeft: MAX_FAILS - fails };
 }
 
 /* ---------------- İmzalı oturum çerezi ---------------- */
@@ -88,7 +81,7 @@ function readToken(token: string | undefined): string | null {
 export async function getSessionUser(): Promise<User | null> {
   const id = readToken((await cookies()).get(SESSION_COOKIE)?.value);
   if (!id) return null;
-  const user = getUser(id);
+  const user = await getUser(id);
   return user && user.active ? user : null;
 }
 

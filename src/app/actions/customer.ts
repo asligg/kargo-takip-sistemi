@@ -16,7 +16,7 @@ export async function updateProfileAction(_prev: FormState, f: FormData): Promis
   if (name.length < 3) e.name = "Ad soyad en az 3 karakter olmalıdır.";
   if (!PHONE_RE.test(phone)) e.phone = "Telefonu 05XX XXX XX XX biçiminde girin.";
   if (Object.keys(e).length) return { fieldErrors: e, values: { name, phone } };
-  updateUser(user.id, { name, phone });
+  await updateUser(user.id, { name, phone });
   revalidatePath("/", "layout");
   return { values: { ok: "1", name, phone } };
 }
@@ -34,7 +34,7 @@ export async function addAddressAction(_prev: FormState, f: FormData): Promise<F
   if (!v.district) e.district = "İlçe zorunludur.";
   if (v.address.length < 10) e.address = "Açık adresi girin.";
   if (Object.keys(e).length) return { fieldErrors: e, values: v };
-  addAddress(user.id, {
+  await addAddress(user.id, {
     title: v.title,
     party: { name: v.name, phone: v.phone, email: v.email || undefined, city: v.city, district: v.district, address: v.address },
   });
@@ -44,6 +44,6 @@ export async function addAddressAction(_prev: FormState, f: FormData): Promise<F
 
 export async function removeAddressAction(f: FormData) {
   const user = await requireRole("musteri");
-  removeAddress(user.id, String(f.get("id")));
+  await removeAddress(user.id, String(f.get("id")));
   revalidatePath("/", "layout");
 }

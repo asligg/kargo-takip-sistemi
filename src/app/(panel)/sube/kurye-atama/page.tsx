@@ -11,10 +11,12 @@ export const metadata: Metadata = { title: "Kuryeye Gönderi Ata" };
 /** Kurye atama (FR-13) */
 export default async function AssignPage() {
   const user = await requireRole("sube");
-  const { awaitingAssign } = listBranchShipments(user.branchId!);
-  const couriers = listUsers("kurye")
-    .filter((k) => k.branchId === user.branchId && k.active)
-    .map((k) => ({ id: k.id, name: k.name, active: listCourierShipments(k.id).filter((s) => s.status === "DAGITIMDA").length }));
+  const { awaitingAssign } = await listBranchShipments(user.branchId!);
+  const couriers = await Promise.all(
+    (await listUsers("kurye"))
+      .filter((k) => k.branchId === user.branchId && k.active)
+      .map(async (k) => ({ id: k.id, name: k.name, active: (await listCourierShipments(k.id)).filter((s) => s.status === "DAGITIMDA").length })),
+  );
 
   return (
     <>

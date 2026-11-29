@@ -9,9 +9,9 @@ export const metadata: Metadata = { title: "Raporlar" };
 /** Gönderi, şube ve kurye performans raporları (FR-21) */
 export default async function AdminReports() {
   await requireRole("yonetici");
-  const shipments = listShipments();
-  const branches = listBranches().filter((b) => b.type === "sube");
-  const perf = courierPerformance();
+  const shipments = await listShipments();
+  const branches = (await listBranches()).filter((b) => b.type === "sube");
+  const perf = await courierPerformance();
 
   const byBranch = branches.map((b) => {
     const out = shipments.filter((s) => s.originBranchId === b.id);

@@ -72,27 +72,32 @@ Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Var�
 - **Leaflet + OpenStreetMap** — gönderi rota haritası
 - **qrcode.react / html5-qrcode** — QR kod üretme ve kamerayla okuma
 - **Recharts** — yönetici paneli grafikleri
+- **PostgreSQL + Prisma ORM** — veritabanı, şema ve migration'lar (`prisma/schema.prisma`)
 - **bcryptjs** — parola özetleme
-- Planlanan: **PostgreSQL + Prisma**, **Resend** (e-posta), **Vercel** (yayın)
+- Planlanan: **Resend** (e-posta), **Vercel** (yayın)
 
 ## Proje durumu
 
-Bu sürüm **kullanıcı arayüzü aşamasıdır**. Tüm ekranlar çalışır durumdadır ancak veriler
-`src/lib/mock-data.ts` içindeki örnek verilerden gelir ve sunucu belleğinde tutulur
-(sunucu yeniden başlatıldığında sıfırlanır). Giriş doğrulama (bcrypt + imzalı oturum çerezi) ve takip API'si
-tamamlanmıştır; veritabanı ve e-posta gönderimi gerçekleştirim aşamasında eklenecektir.
+Tüm ekranlar **PostgreSQL** veritabanı üzerinde (Prisma ORM) çalışır; giriş doğrulama (bcrypt + imzalı oturum çerezi)
+ve takip API'si tamamlanmıştır. Örnek veriler `npm run db:seed` ile yüklenir. E-posta bildirimleri şimdilik
+veritabanındaki `Notification` tablosuna kaydedilip şube panelinde listelenir; gerçek gönderim (Resend) ve Vercel yayını
+sonraki aşamada eklenecektir.
 
 ## Kurulum
 
-Gereksinimler: Node.js 20.9 veya üzeri
+Gereksinimler: Node.js 20.9 veya üzeri, PostgreSQL 15 veya üzeri
 
 ```bash
 git clone https://github.com/asligg/kargo-takip-sistemi.git
 cd kargo-takip-sistemi
 npm install
-cp .env.example .env.local   # SESSION_SECRET değerini değiştirin
+cp .env.example .env.local   # DATABASE_URL ve SESSION_SECRET değerlerini düzenleyin
+npm run db:migrate           # veritabanını ve tabloları oluşturur
+npm run db:seed              # örnek verileri yükler
 npm run dev
 ```
+
+`npm run db:studio` ile tablolar tarayıcıda görüntülenebilir.
 
 Uygulama http://localhost:3000 adresinde açılır.
 
@@ -123,6 +128,10 @@ Kurye ekranında teslimat denemesi için demo doğrulama kodu ekranda gösterili
 ## Klasör yapısı
 
 ```
+prisma/
+  schema.prisma        # veritabanı şeması (10 tablo)
+  migrations/          # şema değişiklik geçmişi
+  seed.ts              # örnek veri yükleme
 src/
   app/
     (site)/            # herkese açık sayfalar: ana sayfa, takip, giriş, kayıt, ücret hesapla…
@@ -139,9 +148,10 @@ src/
     shipment/          # takip formu, durum zaman çizelgesi, harita, QR etiket/okuyucu
     forms/             # gönderi, durum güncelleme, teslimat, yönetim formları
   lib/
-    data.ts            # veri erişim katmanı (ileride Prisma ile değiştirilecek)
+    data.ts            # veri erişim katmanı (Prisma sorguları)
+    db.ts              # PostgreSQL bağlantısı
     auth.ts            # oturum ve rol kontrolü
-    mock-data.ts       # örnek veriler
+    mock-data.ts       # örnek veriler (seed kaynağı)
     price.ts           # desi ve ücret hesaplama
     status.ts          # gönderi durumları
 ```
@@ -154,3 +164,6 @@ src/
 | `npm run build` | Üretim derlemesi alır |
 | `npm run start` | Derlenmiş uygulamayı çalıştırır |
 | `npm run lint` | ESLint kontrolü |
+| `npm run db:migrate` | Prisma şemasından veritabanı tablolarını oluşturur / günceller |
+| `npm run db:seed` | Örnek verileri yükler (var olan veriler silinir) |
+| `npm run db:studio` | Tabloları tarayıcıda görüntüler (Prisma Studio) |

@@ -9,15 +9,15 @@ export const metadata: Metadata = { title: "Gönderi Oluştur" };
 /** Çevrim içi gönderi oluşturma (UC-01) */
 export default async function CreateShipmentPage() {
   const user = await requireRole("musteri");
-  const addresses = listAddresses(user.id);
+  const [addresses, branches, tariff] = await Promise.all([listAddresses(user.id), listBranches(), getTariff()]);
   const home = addresses[0]?.party;
   return (
     <>
       <PageHeader title="Gönderi Oluştur" description="Bilgileri girin, ücreti görün; QR kodlu etiketiniz hemen oluşturulsun." />
       <ShipmentForm
         by="musteri"
-        branches={listBranches()}
-        tariff={getTariff()}
+        branches={branches}
+        tariff={tariff}
         addresses={addresses}
         greenPoints={user.greenPoints ?? 0}
         defaultSender={{ name: user.name, phone: user.phone, email: user.email, city: home?.city, district: home?.district, address: home?.address }}

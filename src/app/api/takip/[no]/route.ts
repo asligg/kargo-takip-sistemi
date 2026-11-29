@@ -9,7 +9,7 @@ import { STATUS_LABEL } from "@/lib/status";
  */
 export async function GET(_req: Request, ctx: RouteContext<"/api/takip/[no]">) {
   const { no } = await ctx.params;
-  const s = getShipment(normalizeTrackingNo(decodeURIComponent(no)));
+  const s = await getShipment(normalizeTrackingNo(decodeURIComponent(no)));
   if (!s) {
     return Response.json({ error: "Gönderi bulunamadı." }, { status: 404 });
   }
@@ -21,7 +21,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/takip/[no]">) {
       status: s.status,
       statusLabel: STATUS_LABEL[s.status],
       lastUpdate: last?.date ?? s.createdAt,
-      location: last?.branchId ? getBranch(last.branchId)?.name : undefined,
+      location: (await getBranch(last?.branchId))?.name,
       estimatedDelivery: s.estimatedDelivery,
       eventCount: s.history.length,
     },
