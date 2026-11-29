@@ -441,6 +441,31 @@ export async function statusCounts(): Promise<Record<ShipmentStatus, number>> {
   return c;
 }
 
+const TR_MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+/** Tarihin Türkiye saatine göre gün anahtarı (YYYY-MM-DD) */
+const trDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
+
+/** Yönetici paneli: son 7 günde oluşturulan ve teslim edilen gönderi sayıları */
+export async function weeklyStats(days = 7): Promise<{ day: string; olusturulan: number; teslim: number }[]> {
+  const keys = Array.from({ length: days }, (_, i) => trDay(new Date(Date.now() - (days - 1 - i) * 86400000)));
+  const since = new Date(`${keys[0]}T00:00:00+03:00`);
+  const [created, delivered] = await Promise.all([
+    prisma.shipment.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
+    prisma.statusEvent.findMany({ where: { status: "TESLIM_EDILDI", date: { gte: since } }, select: { date: true } }),
+  ]);
+  const count = (dates: Date[]) => {
+    const m = new Map<string, number>();
+    for (const d of dates) m.set(trDay(d), (m.get(trDay(d)) ?? 0) + 1);
+    return m;
+  };
+  const c = count(created.map((x) => x.createdAt));
+  const t = count(delivered.map((x) => x.date));
+  return keys.map((k) => {
+    const [, mm, dd] = k.split("-").map(Number);
+    return { day: `${dd} ${TR_MONTHS[mm - 1]}`, olusturulan: c.get(k) ?? 0, teslim: t.get(k) ?? 0 };
+  });
+}
+
 export async function courierPerformance() {
   const [couriers, shipments] = await Promise.all([
     listUsers("kurye"),

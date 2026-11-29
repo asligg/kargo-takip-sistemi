@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { GreenChart, StatusPie, WeeklyChart } from "@/components/charts";
 import { Card, CardBody, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth";
-import { courierPerformance, greenStats, listBranches, listShipments, statusCounts } from "@/lib/data";
+import { courierPerformance, greenStats, listBranches, listShipments, statusCounts, weeklyStats } from "@/lib/data";
 import { formatKg } from "@/lib/green";
-import { GREEN_MONTHLY, WEEKLY_STATS } from "@/lib/mock-data";
+import { GREEN_MONTHLY } from "@/lib/mock-data";
 import { STATUS_LABEL } from "@/lib/status";
 import type { ShipmentStatus } from "@/lib/types";
 
@@ -21,6 +21,7 @@ export default async function AdminDashboard() {
   const rated = shipments.filter((s) => s.rating);
   const avg = rated.length ? (rated.reduce((t, s) => t + s.rating!.delivery, 0) / rated.length).toFixed(1) : "—";
   const green = await greenStats();
+  const weekly = await weeklyStats();
   // Son ayın değeri: geçmiş toplam (örnek veri) + sistemdeki gönderilerden hesaplanan gerçek tasarruf
   const monthly = GREEN_MONTHLY.map((m, i) => (i === GREEN_MONTHLY.length - 1 ? { ...m, tasarruf: Math.round(m.tasarruf + green.saved) } : m));
   const pie = (Object.keys(counts) as ShipmentStatus[]).map((k) => ({ name: STATUS_LABEL[k], value: counts[k] }));
@@ -38,7 +39,7 @@ export default async function AdminDashboard() {
         <Card>
           <CardHeader title="Son 7 gün" description="Oluşturulan ve teslim edilen gönderi sayıları" />
           <CardBody>
-            <WeeklyChart data={WEEKLY_STATS} />
+            <WeeklyChart data={weekly} />
           </CardBody>
         </Card>
         <Card>

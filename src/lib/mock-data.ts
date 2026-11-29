@@ -585,14 +585,3 @@ export const GREEN_MONTHLY = [
   { ay: "Eki", tasarruf: 604 },
   { ay: "Kas", tasarruf: 118 },
 ];
-
-/** Yönetici paneli için son 7 günlük gönderi sayıları */
-export const WEEKLY_STATS = [
-  { day: "28 Eki", olusturulan: 182, teslim: 160 },
-  { day: "29 Eki", olusturulan: 205, teslim: 171 },
-  { day: "30 Eki", olusturulan: 198, teslim: 189 },
-  { day: "31 Eki", olusturulan: 240, teslim: 201 },
-  { day: "1 Kas", olusturulan: 131, teslim: 122 },
-  { day: "2 Kas", olusturulan: 226, teslim: 214 },
-  { day: "3 Kas", olusturulan: 117, teslim: 84 },
-];
