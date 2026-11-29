@@ -102,7 +102,7 @@ async function main() {
   await insertBranches([...BRANCHES, ...extra.branches]);
   await insertUsers([...USERS, ...extra.users], passwordHash);
 
-  for (const [userId, list] of Object.entries(ADDRESSES)) {
+  for (const [userId, list] of Object.entries({ ...ADDRESSES, ...extra.addresses })) {
     await prisma.address.createMany({
       data: list.map((a) => ({
         id: a.id,
@@ -123,7 +123,7 @@ async function main() {
   for (const s of SHIPMENTS) await insertShipment(s, DELIVERY_CODES[s.trackingNo]);
   for (const s of extra.shipments) await insertShipment(s, extra.codes[s.trackingNo]);
 
-  const [branches, transfers, couriers, staff, customers, shipments, events, codes] = await Promise.all([
+  const [branches, transfers, couriers, staff, customers, shipments, events, codes, addressCount] = await Promise.all([
     prisma.branch.count({ where: { type: "sube" } }),
     prisma.branch.count({ where: { type: "transfer" } }),
     prisma.user.count({ where: { role: "kurye" } }),
@@ -132,6 +132,7 @@ async function main() {
     prisma.shipment.count(),
     prisma.statusEvent.count(),
     prisma.deliveryCode.count(),
+    prisma.address.count(),
   ]);
   console.log("Örnek veriler yüklendi:", {
     "şube": branches,
@@ -142,6 +143,7 @@ async function main() {
     "gönderi": shipments,
     "durum kaydı": events,
     "doğrulama kodu": codes,
+    "kayıtlı adres": addressCount,
   });
 }
 

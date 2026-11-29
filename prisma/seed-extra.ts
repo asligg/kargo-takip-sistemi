@@ -6,7 +6,7 @@
  */
 import { haversineKm, isoDay, nextGreenDate } from "../src/lib/green";
 import { calcPrice, DEFAULT_TARIFF } from "../src/lib/price";
-import type { Branch, DeliveryOption, Party, Shipment, ShipmentStatus, StatusEvent, User } from "../src/lib/types";
+import type { Address, Branch, DeliveryOption, Party, Shipment, ShipmentStatus, StatusEvent, User } from "../src/lib/types";
 
 /* ---------------- Tekrarlanabilir rastgelelik ---------------- */
 function mulberry32(seed: number) {
@@ -61,6 +61,8 @@ const HOODS = ["Yenimahalle", "Cumhuriyet Mah.", "Fatih Mah.", "Bahçelievler Ma
 const address = () => `${pick(HOODS)} ${pick(STREETS)} No:${int(1, 120)}${rnd() < 0.6 ? ` D:${int(1, 18)}` : ""}`;
 
 const FIRST = ["Ahmet", "Ayşe", "Mehmet", "Fatma", "Mustafa", "Zeynep", "Emre", "Elif", "Burak", "Merve", "Cem", "Ebru", "Kaan", "Derya", "Onur", "Gül", "Serkan", "İrem", "Hakan", "Büşra", "Tuncay", "Pınar", "Arda", "Sibel", "Yiğit", "Nazlı", "Eren", "Ceren", "Barış", "Aslıhan"];
+const FEMALE = ["Ayşe", "Fatma", "Zeynep", "Elif", "Merve", "Ebru", "Derya", "Gül", "İrem", "Büşra", "Pınar", "Sibel", "Nazlı", "Ceren", "Aslıhan"];
+const MALE = ["Ahmet", "Mehmet", "Mustafa", "Emre", "Burak", "Cem", "Kaan", "Onur", "Serkan", "Hakan", "Tuncay", "Arda", "Yiğit", "Eren", "Barış"];
 const LAST = ["Yılmaz", "Kaya", "Demir", "Şahin", "Çelik", "Yıldız", "Yıldırım", "Öztürk", "Aydın", "Özdemir", "Arslan", "Doğan", "Kılıç", "Aslan", "Çetin", "Kara", "Koç", "Kurt", "Özkan", "Şimşek", "Polat", "Erdoğan", "Güler", "Tekin", "Ünal"];
 const TR_ASCII: Record<string, string> = { ç: "c", ğ: "g", ı: "i", İ: "i", ö: "o", ş: "s", ü: "u", Ç: "c", Ğ: "g", Ö: "o", Ş: "s", Ü: "u" };
 const ascii = (s: string) => s.replace(/[çğıİöşüÇĞÖŞÜ]/g, (c) => TR_ASCII[c]).toLowerCase();
@@ -73,6 +75,8 @@ export interface ExtraData {
   users: User[];
   shipments: Shipment[];
   codes: Record<string, string>;
+  /** Müşteri kimliği → adres defteri kayıtları */
+  addresses: Record<string, Address[]>;
 }
 
 export function buildExtraData(base: { branches: Branch[]; users: User[]; shipments: Shipment[] }, now = new Date()): ExtraData {
@@ -191,19 +195,25 @@ export function buildExtraData(base: { branches: Branch[]; users: User[]; shipme
     const span = used.reduce((t, st) => t + st.gap, 0);
     const delivered = target === "TESLIM_EDILDI" || target === "TESLIM_EDILEMEDI";
     const extra = delivered ? between(4, 200) : target === "DAGITIMDA" ? between(0.5, 3) : between(0.2, 30);
-    const created = new Date(now.getTime() - (span + extra) * H);
+    // Takip numarası günde en fazla 99 sıra alır (KT + YYYYMMDD + 2 hane). O gün doluysa gönderi bir gün
+    // önce oluşturulmuş sayılır; aradaki fark son adımdan önceki bekleme süresine eklenir, son hareketin saati değişmez.
+    let shiftH = 0;
+    let created = new Date(now.getTime() - (span + extra) * H);
+    while ((seqByDay[isoDay(created).replaceAll("-", "")] ?? 0) >= 99) {
+      shiftH += 24;
+      created = new Date(now.getTime() - (span + extra + shiftH) * H);
+    }
 
     let t = created.getTime();
-    const history: StatusEvent[] = used.map((st) => {
-      t += st.gap * H;
+    const history: StatusEvent[] = used.map((st, i) => {
+      t += (st.gap + (i === used.length - 1 && used.length > 1 ? shiftH : 0)) * H;
       return { status: st.status, date: new Date(t).toISOString(), branchId: st.branchId, note: st.note };
     });
     const status = used.at(-1)!.status;
 
     const day = isoDay(created).replaceAll("-", "");
-    seqByDay[day] = (seqByDay[day] ?? 10) + 1;
-    if (seqByDay[day] > 99) throw new Error(`${day} günü için takip numarası sırası 99'u aştı`);
-    const trackingNo = `KT${day}${seqByDay[day]}`;
+    seqByDay[day] = (seqByDay[day] ?? 0) + 1;
+    const trackingNo = `KT${day}${String(seqByDay[day]).padStart(2, "0")}`;
 
     const customer = o.customer === undefined ? (rnd() < 0.45 ? pick(customers) : undefined) : (o.customer ?? undefined);
     const receiverCustomer =
@@ -314,5 +324,43 @@ export function buildExtraData(base: { branches: Branch[]; users: User[]; shipme
     make({ target: "TESLIM_EDILDI", customer: null, receiverCustomer: c, rated: false });
   }
 
-  return { branches: newBranches, users, shipments, codes };
+  /* ---- 3. Müşteri adres defterleri ----
+   * Bazı müşterilere 1–3 kayıtlı adres: ilki kendi ev adresi, diğerleri yakınlarının veya iş yerinin adresi.
+   * (Gönderi oluştururken "adres defterinden seç" ile form doldurulur.) */
+  const addresses: Record<string, Address[]> = {};
+  const ADDRESS_PLAN: [userId: string, count: number][] = [
+    ["u-musteri2", 2], // Mehmet Kaya
+    ["u-musteri3", 2], // Ayşe Yılmaz
+    ["u-musteri4", 3], // Kerem Aksoy
+    ["u-musteri5", 2], // Deniz Akın
+    ["u-musteri6", 1], // Can Yurt
+    ["u-musteri8", 2], // Ece Soylu
+    ["u-musteri11", 1], // Mert Bilgin
+  ];
+  const OTHER_TITLES = ["İş", "Annem", "Babam", "Kardeşim", "Yazlık", "Ofis", "Arkadaşım"];
+  for (const [userId, count] of ADDRESS_PLAN) {
+    const u = allUsers.find((x) => x.id === userId);
+    if (!u) continue;
+    const titles = [...OTHER_TITLES];
+    addresses[userId] = Array.from({ length: count }, (_, i) => {
+      const b = pick(subeler);
+      if (i === 0) {
+        // Kendi ev adresi: müşterinin adı, telefonu ve e-postası
+        return { id: `a-${userId}-1`, title: "Ev", party: { ...partyAt(b, u.name, u.email, true), phone: u.phone } };
+      }
+      const title = titles.splice(int(0, titles.length - 1), 1)[0];
+      const surname = u.name.split(" ").at(-1)!;
+      const own = title === "Ofis" || title === "İş" || title === "Yazlık";
+      // Aile adreslerinde soyadı müşteriyle aynı, ad başlığa uygun (Annem → kadın, Babam → erkek adı)
+      const name = own ? u.name
+        : title === "Annem" ? `${pick(FEMALE)} ${surname}`
+        : title === "Babam" ? `${pick(MALE)} ${surname}`
+        : title === "Kardeşim" ? `${pick(FIRST)} ${surname}`
+        : person();
+      const party = partyAt(b, name, own ? u.email : undefined, true);
+      return { id: `a-${userId}-${i + 1}`, title, party: own ? { ...party, phone: u.phone } : party };
+    });
+  }
+
+  return { branches: newBranches, users, shipments, codes, addresses };
 }

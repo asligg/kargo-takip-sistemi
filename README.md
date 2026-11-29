@@ -121,6 +121,8 @@ Giriş sayfasındaki "Demo hesaplar" kutusundan tüm hesaplar tek tıkla seçile
 Toplam: 34 şube + 5 transfer merkezi, 44 kurye, 12 müşteri, 195 gönderi. Yeni hesaplar da `demo1234` parolasını kullanır:
 şube personeli `<şube>@demo.com` (ör. `uskudar@demo.com`, `kecioren@demo.com`, `bornova@demo.com`),
 kuryeler `kurye15@demo.com` … `kurye44@demo.com`, müşteriler `deniz@demo.com`, `can@demo.com`, `berk@demo.com` vb.
+12 müşterinin 8'inde adres defteri kayıtlıdır (toplam 15 adres; ör. `kerem@demo.com`: Ev, Ofis, Yazlık). Gönderi oluştururken
+"Adres defterinden seç" ile gönderici veya alıcı bilgileri tek tıkla doldurulur.
 
 **Demo hesaplarda denenebilecek işlemler:** Giriş sayfasındaki her demo hesabın panelinde üzerinde işlem yapılabilecek kayıtlar vardır:
 
