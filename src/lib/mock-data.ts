@@ -100,7 +100,7 @@ export const SHIPMENTS: Shipment[] = [
     originBranchId: "b-sivas",
     destBranchId: "b-cankaya",
     status: "TESLIM_EDILDI",
-    courierId: "u-kurye2",
+    courierId: "u-kurye6",
     createdAt: "2026-10-28T10:00:00+03:00",
     estimatedDelivery: "2026-10-30",
     rating: { delivery: 5, courier: 5, comment: "Çok hızlıydı, teşekkürler." },

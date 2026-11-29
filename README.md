@@ -116,6 +116,12 @@ Giriş sayfasındaki "Demo hesaplar" kutusundan tüm hesaplar tek tıkla seçile
 
 Örnek takip numaraları: `KT2026110301`, `KT2026110310`, `KT2026110288`, `KT2026110277`
 
+**Ek örnek veriler:** `npm run db:seed` yukarıdaki demo verilere ek olarak sistemi daha büyük veriyle denemek için
+23 şube, 2 transfer merkezi, kuryeler, müşteriler ve 51 gönderi daha üretir (`prisma/seed-extra.ts`).
+Toplam: 34 şube + 5 transfer merkezi, 44 kurye, 12 müşteri, 75 gönderi. Yeni hesaplar da `demo1234` parolasını kullanır:
+şube personeli `<şube>@demo.com` (ör. `uskudar@demo.com`, `kecioren@demo.com`, `bornova@demo.com`),
+kuryeler `kurye15@demo.com` … `kurye44@demo.com`, müşteriler `deniz@demo.com`, `can@demo.com`, `berk@demo.com` vb.
+
 Özgün özellikleri denemek için:
 - `KT2026110366` ve `KT2026110381` → takip sayfasında "Alıcı mısınız? Teslimatı yönetin" (doğrulama: alıcı telefonunun son 4 hanesi)
 - `KT2026110381` → alıcı "şubeden alacağım" dedi; `antalya@demo.com` ile şubede kodla teslim edilebilir
@@ -132,6 +138,7 @@ prisma/
   schema.prisma        # veritabanı şeması (10 tablo)
   migrations/          # şema değişiklik geçmişi
   seed.ts              # örnek veri yükleme
+  seed-extra.ts        # ek örnek veri üretimi (şube, kurye, gönderi)
 src/
   app/
     (site)/            # herkese açık sayfalar: ana sayfa, takip, giriş, kayıt, ücret hesapla…
