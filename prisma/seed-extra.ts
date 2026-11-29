@@ -75,7 +75,7 @@ export interface ExtraData {
   codes: Record<string, string>;
 }
 
-export function buildExtraData(base: { branches: Branch[]; users: User[] }, now = new Date()): ExtraData {
+export function buildExtraData(base: { branches: Branch[]; users: User[]; shipments: Shipment[] }, now = new Date()): ExtraData {
   const toBranch = ([id, name, city, district, lat, lng, area]: NewBranch, type: "sube" | "transfer"): Branch => ({
     id,
     name,
@@ -139,7 +139,122 @@ export function buildExtraData(base: { branches: Branch[]; users: User[] }, now 
     ...(withPos ? { lat: +(b.lat + between(-0.025, 0.025)).toFixed(5), lng: +(b.lng + between(-0.035, 0.035)).toFixed(5) } : {}),
   });
 
-  // Hedef durum dağılımı (toplam ~51 gönderi)
+  const shipments: Shipment[] = [];
+  const codes: Record<string, string> = {};
+  const seqByDay: Record<string, number> = {};
+  const H = 3600_000;
+  const ELIGIBLE_PREF: ShipmentStatus[] = ["SUBEYE_TESLIM", "TRANSFER_MERKEZINDE", "VARIS_SUBESINDE"];
+
+  interface MakeOptions {
+    target: ShipmentStatus;
+    origin?: Branch;
+    dest?: Branch;
+    courier?: User;
+    /** undefined: rastgele, null: yok */
+    customer?: User | null;
+    receiverCustomer?: User | null;
+    pref?: DeliveryOption | null;
+    rated?: boolean;
+  }
+
+  /** Verilen hedef duruma kadar gerçek akışa uygun durum geçmişiyle bir gönderi üretir */
+  function make(o: MakeOptions): Shipment {
+    const target = o.target;
+    let dest = o.dest ?? pick(subeler);
+    if (!couriersOf(dest.id).length) dest = subeler.find((b) => couriersOf(b.id).length)!;
+    let origin = o.origin ?? pick(subeler);
+    while (origin.id === dest.id) origin = pick(subeler);
+
+    // Rota: aynı şehirse doğrudan, değilse en yakın transfer merkezleri üzerinden
+    const hubs: Branch[] = [];
+    if (origin.city !== dest.city) {
+      const t1 = nearestTransfer(origin);
+      const t2 = nearestTransfer(dest);
+      hubs.push(t1);
+      if (t2.id !== t1.id) hubs.push(t2);
+    }
+
+    // Durum adımları ve aralarındaki süreler (saat)
+    const courier = o.courier ?? pick(couriersOf(dest.id));
+    const steps: { status: ShipmentStatus; branchId?: string; gap: number; note?: string }[] = [{ status: "OLUSTURULDU", gap: 0, note: "Gönderi oluşturuldu." }];
+    steps.push({ status: "SUBEYE_TESLIM", branchId: origin.id, gap: between(1, 3) });
+    hubs.forEach((h, i) => steps.push({ status: "TRANSFER_MERKEZINDE", branchId: h.id, gap: i === 0 ? between(6, 10) : between(5, 8) }));
+    steps.push({ status: "VARIS_SUBESINDE", branchId: dest.id, gap: between(5, 9) });
+    steps.push({ status: "DAGITIMDA", branchId: dest.id, gap: between(12, 16), note: `Kurye: ${courier.name}` });
+    if (target === "TESLIM_EDILDI") steps.push({ status: "TESLIM_EDILDI", branchId: dest.id, gap: between(2, 6), note: "Doğrulama kodu ile teslim edildi." });
+    if (target === "TESLIM_EDILEMEDI") steps.push({ status: "TESLIM_EDILEMEDI", branchId: dest.id, gap: between(2, 6), note: pick(FAIL_REASONS) });
+
+    // Hedef duruma kadar olan adımlar alınır
+    let lastIdx = steps.findIndex((st) => st.status === target);
+    if (target === "TRANSFER_MERKEZINDE" && lastIdx === -1) lastIdx = 1; // aynı şehir: şubede bekliyor
+    const used = steps.slice(0, lastIdx + 1);
+    const span = used.reduce((t, st) => t + st.gap, 0);
+    const delivered = target === "TESLIM_EDILDI" || target === "TESLIM_EDILEMEDI";
+    const extra = delivered ? between(4, 200) : target === "DAGITIMDA" ? between(0.5, 3) : between(0.2, 30);
+    const created = new Date(now.getTime() - (span + extra) * H);
+
+    let t = created.getTime();
+    const history: StatusEvent[] = used.map((st) => {
+      t += st.gap * H;
+      return { status: st.status, date: new Date(t).toISOString(), branchId: st.branchId, note: st.note };
+    });
+    const status = used.at(-1)!.status;
+
+    const day = isoDay(created).replaceAll("-", "");
+    seqByDay[day] = (seqByDay[day] ?? 10) + 1;
+    if (seqByDay[day] > 99) throw new Error(`${day} günü için takip numarası sırası 99'u aştı`);
+    const trackingNo = `KT${day}${seqByDay[day]}`;
+
+    const customer = o.customer === undefined ? (rnd() < 0.45 ? pick(customers) : undefined) : (o.customer ?? undefined);
+    const receiverCustomer =
+      o.receiverCustomer === undefined ? (!customer && rnd() < 0.2 ? pick(customers) : undefined) : (o.receiverCustomer ?? undefined);
+    const sender = customer ? partyAt(origin, customer.name, customer.email) : partyAt(origin);
+    const receiver = partyAt(dest, receiverCustomer?.name, receiverCustomer?.email, true);
+
+    const type = rnd() < 0.2 ? "dosya" : "koli";
+    const weightKg = type === "dosya" ? +between(0.1, 0.5).toFixed(1) : +between(0.5, 18).toFixed(1);
+    const desi = type === "dosya" ? 0.5 : +between(1, 24).toFixed(1);
+    const price = calcPrice(weightKg, desi, origin.city === dest.city, DEFAULT_TARIFF).total;
+
+    // Teslimat tercihi: yalnızca dağıtıma çıkmamış gönderilerde
+    let deliveryPref: Shipment["deliveryPref"];
+    const option: DeliveryOption | null =
+      o.pref !== undefined ? o.pref : ELIGIBLE_PREF.includes(status) && rnd() < 0.35 ? pick(["BASKA_GUN", "SUBEDEN", "KOMSU", "YESIL_GUN"] as const) : null;
+    if (option && ELIGIBLE_PREF.includes(status)) {
+      const upd = new Date(t + 0.5 * H).toISOString();
+      if (option === "BASKA_GUN") deliveryPref = { option, date: isoDay(new Date(now.getTime() + int(2, 5) * 24 * H)), updatedAt: upd };
+      else if (option === "KOMSU") deliveryPref = { option, neighbor: `${person()}, kapı no ${int(1, 30)}`, updatedAt: upd };
+      else if (option === "YESIL_GUN") deliveryPref = { option, date: nextGreenDate(dest, now), updatedAt: upd };
+      else deliveryPref = { option, updatedAt: upd };
+    }
+
+    const sh: Shipment = {
+      trackingNo,
+      customerId: customer?.id,
+      sender,
+      receiver,
+      pkg: { weightKg, desi, type, description: pick(DESCRIPTIONS) },
+      price,
+      originBranchId: origin.id,
+      destBranchId: dest.id,
+      status,
+      courierId: ["DAGITIMDA", "TESLIM_EDILDI", "TESLIM_EDILEMEDI"].includes(status) ? courier.id : undefined,
+      createdAt: created.toISOString(),
+      estimatedDelivery: deliveryPref?.date ?? isoDay(new Date(created.getTime() + (origin.city === dest.city ? 1 : int(2, 3)) * 24 * H)),
+      history,
+      deliveryPref,
+    };
+    const rate = o.rated ?? (!!sh.customerId && rnd() < 0.6);
+    if (status === "TESLIM_EDILDI" && sh.customerId && rate) {
+      sh.rating = { delivery: int(3, 5), courier: int(3, 5), comment: rnd() < 0.5 ? pick(["Hızlı teslimat, teşekkürler.", "Kurye çok ilgiliydi.", "Paket sağlam geldi.", "Biraz gecikti ama sorun yok."]) : undefined };
+    }
+    // Doğrulama kodu: dağıtımdaki gönderiler ve "şubeden alacağım" tercihi için (uygulamadaki kuralla aynı)
+    if (status === "DAGITIMDA" || deliveryPref?.option === "SUBEDEN") codes[trackingNo] = String(int(100000, 999999));
+    shipments.push(sh);
+    return sh;
+  }
+
+  /* ---- 1. Genel dağılım (yeni şubeler ağırlıklı, ~51 gönderi) ---- */
   const plan: [ShipmentStatus, number][] = [
     ["OLUSTURULDU", 5],
     ["SUBEYE_TESLIM", 5],
@@ -151,104 +266,52 @@ export function buildExtraData(base: { branches: Branch[]; users: User[] }, now 
   ];
   // Kurye rota optimizasyonunu denemek için dağıtımdakilerin bir kısmı aynı şubelerde toplanır
   const busyDest = ["b-uskudar", "b-kecioren", "b-bornova", "b-seyhan"];
-
-  const shipments: Shipment[] = [];
-  const codes: Record<string, string> = {};
-  const seqByDay: Record<string, number> = {};
-  const H = 3600_000;
-
   for (const [target, count] of plan) {
     for (let n = 0; n < count; n++) {
-      let origin = pick(subeler);
-      let dest = target === "DAGITIMDA" && n < 8 ? subeler.find((b) => b.id === busyDest[n % busyDest.length])! : pick(subeler);
-      while (dest.id === origin.id) origin = pick(subeler);
-      if (!couriersOf(dest.id).length) dest = subeler.find((b) => couriersOf(b.id).length)!;
-
-      // Rota: aynı şehirse doğrudan, değilse en yakın transfer merkezleri üzerinden
-      const hubs: Branch[] = [];
-      if (origin.city !== dest.city) {
-        const t1 = nearestTransfer(origin);
-        const t2 = nearestTransfer(dest);
-        hubs.push(t1);
-        if (t2.id !== t1.id) hubs.push(t2);
-      }
-
-      // Durum adımları ve aralarındaki süreler (saat)
-      const steps: { status: ShipmentStatus; branchId?: string; gap: number; note?: string }[] = [{ status: "OLUSTURULDU", gap: 0, note: "Gönderi oluşturuldu." }];
-      steps.push({ status: "SUBEYE_TESLIM", branchId: origin.id, gap: between(1, 3) });
-      hubs.forEach((h, i) => steps.push({ status: "TRANSFER_MERKEZINDE", branchId: h.id, gap: i === 0 ? between(6, 10) : between(5, 8) }));
-      steps.push({ status: "VARIS_SUBESINDE", branchId: dest.id, gap: between(5, 9) });
-      const courier = pick(couriersOf(dest.id));
-      steps.push({ status: "DAGITIMDA", branchId: dest.id, gap: between(12, 16), note: `Kurye: ${courier.name}` });
-      if (target === "TESLIM_EDILDI") steps.push({ status: "TESLIM_EDILDI", branchId: dest.id, gap: between(2, 6), note: "Doğrulama kodu ile teslim edildi." });
-      if (target === "TESLIM_EDILEMEDI") steps.push({ status: "TESLIM_EDILEMEDI", branchId: dest.id, gap: between(2, 6), note: pick(FAIL_REASONS) });
-
-      // Hedef duruma kadar olan adımlar alınır
-      let lastIdx = steps.findIndex((s) => s.status === target);
-      if (target === "TRANSFER_MERKEZINDE" && lastIdx === -1) lastIdx = 1; // aynı şehir: şubede bekliyor
-      const used = steps.slice(0, lastIdx + 1);
-      const span = used.reduce((t, s) => t + s.gap, 0);
-      const delivered = target === "TESLIM_EDILDI" || target === "TESLIM_EDILEMEDI";
-      const extra = delivered ? between(4, 200) : target === "DAGITIMDA" ? between(0.5, 3) : between(0.2, 6);
-      const created = new Date(now.getTime() - (span + extra) * H);
-
-      let t = created.getTime();
-      const history: StatusEvent[] = used.map((s) => {
-        t += s.gap * H;
-        return { status: s.status, date: new Date(t).toISOString(), branchId: s.branchId, note: s.note };
-      });
-      const status = used.at(-1)!.status;
-
-      const day = isoDay(created).replaceAll("-", "");
-      seqByDay[day] = (seqByDay[day] ?? 50) + 1;
-      const trackingNo = `KT${day}${seqByDay[day]}`;
-
-      const customer = rnd() < 0.45 ? pick(customers) : undefined;
-      const receiverIsCustomer = !customer && rnd() < 0.2 ? pick(customers) : undefined;
-      const sender = customer ? partyAt(origin, customer.name, customer.email) : partyAt(origin);
-      const receiver = partyAt(dest, receiverIsCustomer?.name, receiverIsCustomer?.email, true);
-
-      const type = rnd() < 0.2 ? "dosya" : "koli";
-      const weightKg = type === "dosya" ? +between(0.1, 0.5).toFixed(1) : +between(0.5, 18).toFixed(1);
-      const desi = type === "dosya" ? 0.5 : +between(1, 24).toFixed(1);
-      const price = calcPrice(weightKg, desi, origin.city === dest.city, DEFAULT_TARIFF).total;
-
-      // Teslimat tercihi: dağıtıma çıkmamış gönderilerin bir kısmında
-      let deliveryPref: Shipment["deliveryPref"];
-      if (["SUBEYE_TESLIM", "TRANSFER_MERKEZINDE", "VARIS_SUBESINDE"].includes(status) && rnd() < 0.35) {
-        const option: DeliveryOption = pick(["BASKA_GUN", "SUBEDEN", "KOMSU", "YESIL_GUN"] as const);
-        const upd = new Date(t + 0.5 * H).toISOString();
-        if (option === "BASKA_GUN") deliveryPref = { option, date: isoDay(new Date(now.getTime() + int(2, 5) * 24 * H)), updatedAt: upd };
-        else if (option === "KOMSU") deliveryPref = { option, neighbor: `${person()}, kapı no ${int(1, 30)}`, updatedAt: upd };
-        else if (option === "YESIL_GUN") deliveryPref = { option, date: nextGreenDate(dest, now), updatedAt: upd };
-        else deliveryPref = { option, updatedAt: upd };
-      }
-
-      const s: Shipment = {
-        trackingNo,
-        customerId: customer?.id,
-        sender,
-        receiver,
-        pkg: { weightKg, desi, type, description: pick(DESCRIPTIONS) },
-        price,
-        originBranchId: origin.id,
-        destBranchId: dest.id,
-        status,
-        courierId: ["DAGITIMDA", "TESLIM_EDILDI", "TESLIM_EDILEMEDI"].includes(status) ? courier.id : undefined,
-        createdAt: created.toISOString(),
-        estimatedDelivery: deliveryPref?.date ?? isoDay(new Date(created.getTime() + (origin.city === dest.city ? 1 : int(2, 3)) * 24 * H)),
-        history,
-        deliveryPref,
-      };
-      if (status === "TESLIM_EDILDI" && s.customerId && rnd() < 0.6) {
-        s.rating = { delivery: int(3, 5), courier: int(3, 5), comment: rnd() < 0.5 ? pick(["Hızlı teslimat, teşekkürler.", "Kurye çok ilgiliydi.", "Paket sağlam geldi.", "Biraz gecikti ama sorun yok."]) : undefined };
-      }
-      // Doğrulama kodu: dağıtımdaki gönderiler ve "şubeden alacağım" tercihi için (uygulamadaki kuralla aynı)
-      if (status === "DAGITIMDA" || deliveryPref?.option === "SUBEDEN") {
-        codes[trackingNo] = String(int(100000, 999999));
-      }
-      shipments.push(s);
+      make({ target, dest: target === "DAGITIMDA" && n < 8 ? subeler.find((b) => b.id === busyDest[n % busyDest.length]) : undefined });
     }
+  }
+
+  /* ---- 2. Demo hesaplar için işlem senaryoları ----
+   * Giriş sayfasındaki her demo hesap, panelinde deneyebileceği işler bulsun diye:
+   * şube: kabul, transfere gönderme, varış kaydı, kuryeye atama, şubeden teslim
+   * kurye: rota ve kodla teslim · müşteri: takip, tercih değiştirme, puanlama */
+  const demoCustomers = base.users.filter((u) => u.role === "musteri");
+  let rr = 0;
+  const nextCustomer = () => demoCustomers[rr++ % demoCustomers.length];
+  const byId = (id: string) => allBranches.find((b) => b.id === id)!;
+  const otherCity = (b: Branch) => {
+    let x = pick(subeler);
+    while (x.city === b.city) x = pick(subeler);
+    return x;
+  };
+
+  for (const staff of base.users.filter((u) => u.role === "sube")) {
+    const b = byId(staff.branchId!);
+    // Şubeye getirilecek, QR ile kabul edilecek gönderiler (biri demo müşteriden)
+    make({ target: "OLUSTURULDU", origin: b, customer: nextCustomer(), pref: null });
+    make({ target: "OLUSTURULDU", origin: b, customer: null, pref: null });
+    // Şubede bekleyen, transfer merkezine gönderilecek
+    make({ target: "SUBEYE_TESLIM", origin: b, dest: otherCity(b), pref: null });
+    // Transfer merkezinden bu şubeye gelen (varış kaydı yapılacak); alıcı demo müşteri, tercih değiştirebilir
+    make({ target: "TRANSFER_MERKEZINDE", origin: otherCity(b), dest: b, customer: null, receiverCustomer: nextCustomer(), pref: null });
+    // Varış şubesinde, kuryeye atanacak
+    make({ target: "VARIS_SUBESINDE", dest: b, pref: null });
+    make({ target: "VARIS_SUBESINDE", dest: b, customer: nextCustomer(), pref: "KOMSU" });
+    // Alıcı "şubeden alacağım" dedi: şubede doğrulama koduyla teslim edilecek
+    make({ target: "VARIS_SUBESINDE", dest: b, pref: "SUBEDEN" });
+  }
+
+  // Her demo kuryenin en az 3 dağıtım durağı olsun (rota optimizasyonu ve kodla teslim)
+  for (const k of base.users.filter((u) => u.role === "kurye")) {
+    const have = base.shipments.filter((sh) => sh.courierId === k.id && sh.status === "DAGITIMDA").length;
+    for (let i = have; i < 3; i++) make({ target: "DAGITIMDA", dest: byId(k.branchId!), courier: k, receiverCustomer: i === have ? nextCustomer() : undefined });
+  }
+
+  // Her demo müşterinin puanlayabileceği teslim edilmiş kargoları olsun
+  for (const c of demoCustomers) {
+    make({ target: "TESLIM_EDILDI", customer: c, rated: false });
+    make({ target: "TESLIM_EDILDI", customer: null, receiverCustomer: c, rated: false });
   }
 
   return { branches: newBranches, users, shipments, codes };

@@ -96,7 +96,7 @@ async function main() {
   await prisma.tariffRow.deleteMany();
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
-  const extra = buildExtraData({ branches: BRANCHES, users: USERS });
+  const extra = buildExtraData({ branches: BRANCHES, users: USERS, shipments: SHIPMENTS });
 
   await prisma.tariffRow.createMany({ data: DEFAULT_TARIFF });
   await insertBranches([...BRANCHES, ...extra.branches]);

@@ -116,11 +116,20 @@ Giriş sayfasındaki "Demo hesaplar" kutusundan tüm hesaplar tek tıkla seçile
 
 Örnek takip numaraları: `KT2026110301`, `KT2026110310`, `KT2026110288`, `KT2026110277`
 
-**Ek örnek veriler:** `npm run db:seed` yukarıdaki demo verilere ek olarak sistemi daha büyük veriyle denemek için
-23 şube, 2 transfer merkezi, kuryeler, müşteriler ve 51 gönderi daha üretir (`prisma/seed-extra.ts`).
-Toplam: 34 şube + 5 transfer merkezi, 44 kurye, 12 müşteri, 75 gönderi. Yeni hesaplar da `demo1234` parolasını kullanır:
+**Ek örnek veriler:** `npm run db:seed` yukarıdaki demo verilere ek olarak `prisma/seed-extra.ts` ile
+23 şube, 2 transfer merkezi, kuryeler, müşteriler ve 171 gönderi daha üretir.
+Toplam: 34 şube + 5 transfer merkezi, 44 kurye, 12 müşteri, 195 gönderi. Yeni hesaplar da `demo1234` parolasını kullanır:
 şube personeli `<şube>@demo.com` (ör. `uskudar@demo.com`, `kecioren@demo.com`, `bornova@demo.com`),
 kuryeler `kurye15@demo.com` … `kurye44@demo.com`, müşteriler `deniz@demo.com`, `can@demo.com`, `berk@demo.com` vb.
+
+**Demo hesaplarda denenebilecek işlemler:** Giriş sayfasındaki her demo hesabın panelinde üzerinde işlem yapılabilecek kayıtlar vardır:
+
+| Hesap | Panelde hazır bekleyen işler |
+|---|---|
+| Şube personeli (`sube@`, `kadikoy@`, `cankaya@` … 11 hesap) | QR ile kabul edilecek gönderiler, transfer merkezine gönderilecek gönderi, yolda gelen (varış kaydı yapılacak) gönderi, kuryeye atanacak gönderiler, alıcının "şubeden alacağım" dediği ve şubede kodla teslim edilecek gönderi |
+| Kurye (`kurye@` … `kurye14@`) | En az 3 dağıtım durağı: optimize rota, Google Haritalar navigasyonu, kodla teslim, teslim edilemedi kaydı |
+| Müşteri (`musteri@`, `mehmet@`, `ayse@`, `kerem@`) | Farklı aşamalarda gönderdiği ve kendisine gelen kargolar, teslimat tercihi değiştirilebilecek kargolar, puanlanmayı bekleyen teslim edilmiş kargolar |
+| Yönetici (`yonetici@`) | 195 gönderi, 39 şube/transfer merkezi ve 44 kuryeyle dashboard, raporlar ve yönetim ekranları |
 
 Özgün özellikleri denemek için:
 - `KT2026110366` ve `KT2026110381` → takip sayfasında "Alıcı mısınız? Teslimatı yönetin" (doğrulama: alıcı telefonunun son 4 hanesi)
