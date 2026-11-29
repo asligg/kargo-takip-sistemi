@@ -44,6 +44,27 @@ Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Var�
                                                                                           ↘ Teslim Edilemedi
 ```
 
+## Kullanıcı giriş doğrulama
+
+- Parolalar **bcrypt** ile özetlenerek saklanır; düz metin parola tutulmaz.
+- Oturum çerezi (`httpOnly`, `sameSite=lax`) kullanıcı kimliği, bitiş zamanı ve **HMAC-SHA256 imzası** içerir.
+  Çerez değiştirilirse imza tutmaz ve kullanıcı giriş sayfasına yönlendirilir. Oturum 8 saat geçerlidir.
+- Aynı e-posta ile art arda 5 hatalı girişte hesap 15 dakika kilitlenir.
+- Korumalı paneller önce `proxy.ts` ile, ardından her sayfada sunucu tarafında rol kontrolüyle (`requireRole`) korunur.
+- İmza anahtarı `SESSION_SECRET` ortam değişkeninden okunur (`.env.example` dosyasına bakın).
+
+## Backend ile iletişim
+
+- **Server Actions:** Formlar (giriş, kayıt, gönderi oluşturma, durum güncelleme, teslimat…) doğrudan sunucu fonksiyonlarına gönderilir;
+  doğrulama sunucu tarafında yapılır ve alan bazlı hata mesajları forma geri döner.
+- **REST uç noktası:** `GET /api/takip/<takip-no>` gönderinin güncel durumunu JSON olarak döndürür (kişisel bilgi içermez).
+  Takip sayfası bu uç noktayı 5 saniyede bir sorgular ve yalnızca durum değiştiğinde sayfayı yeniler.
+
+```json
+{ "trackingNo": "KT2026110301", "status": "DAGITIMDA", "statusLabel": "Dağıtımda",
+  "lastUpdate": "2026-11-03T08:45:00+03:00", "location": "İstanbul Kadıköy Şube", "eventCount": 6 }
+```
+
 ## Teknolojiler
 
 - **Next.js 16** (App Router, Server Components, Server Actions) + **TypeScript**
@@ -51,14 +72,15 @@ Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Var�
 - **Leaflet + OpenStreetMap** — gönderi rota haritası
 - **qrcode.react / html5-qrcode** — QR kod üretme ve kamerayla okuma
 - **Recharts** — yönetici paneli grafikleri
-- Planlanan: **PostgreSQL + Prisma**, **Auth.js**, **Resend** (e-posta), **Vercel** (yayın)
+- **bcryptjs** — parola özetleme
+- Planlanan: **PostgreSQL + Prisma**, **Resend** (e-posta), **Vercel** (yayın)
 
 ## Proje durumu
 
 Bu sürüm **kullanıcı arayüzü aşamasıdır**. Tüm ekranlar çalışır durumdadır ancak veriler
 `src/lib/mock-data.ts` içindeki örnek verilerden gelir ve sunucu belleğinde tutulur
-(sunucu yeniden başlatıldığında sıfırlanır). Veritabanı, gerçek kimlik doğrulama ve e-posta
-gönderimi gerçekleştirim aşamasında eklenecektir.
+(sunucu yeniden başlatıldığında sıfırlanır). Giriş doğrulama (bcrypt + imzalı oturum çerezi) ve takip API'si
+tamamlanmıştır; veritabanı ve e-posta gönderimi gerçekleştirim aşamasında eklenecektir.
 
 ## Kurulum
 
@@ -68,6 +90,7 @@ Gereksinimler: Node.js 20.9 veya üzeri
 git clone https://github.com/asligg/kargo-takip-sistemi.git
 cd kargo-takip-sistemi
 npm install
+cp .env.example .env.local   # SESSION_SECRET değerini değiştirin
 npm run dev
 ```
 
@@ -109,6 +132,7 @@ src/
       kurye/           # kurye paneli
       yonetici/        # yönetici paneli
     actions/           # Server Actions (form işlemleri, sunucu tarafı doğrulama)
+    api/takip/[no]/    # REST uç noktası: gönderi durumu (JSON)
   components/
     ui/                # Button, Card, Field gibi ortak bileşenler
     layout/            # site üst menüsü, panel kenar menüsü

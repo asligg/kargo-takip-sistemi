@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { DEMO_PASSWORD, endSession, passwords, startSession } from "@/lib/auth";
+import { clearLoginFails, endSession, lockedMinutes, recordLoginFail, setPassword, startSession, verifyPassword } from "@/lib/auth";
 import { addUser, findUserByEmail } from "@/lib/data";
 import { ROLE_HOME } from "@/lib/nav";
 
@@ -23,11 +23,18 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   if (!password) fieldErrors.password = "Parola zorunludur.";
   if (Object.keys(fieldErrors).length) return { fieldErrors, values: { email } };
 
+  const locked = lockedMinutes(email);
+  if (locked) return { error: `Çok sayıda hatalı giriş yapıldı. ${locked} dakika sonra tekrar deneyin.`, values: { email } };
+
   const user = findUserByEmail(email);
-  const expected = user ? (passwords[user.id] ?? DEMO_PASSWORD) : null;
-  if (!user || expected !== password) return { error: "E-posta veya parola hatalı.", values: { email } };
+  if (!user || !(await verifyPassword(user.id, password))) {
+    const left = recordLoginFail(email);
+    const hint = left > 0 && left <= 2 ? ` Kalan deneme hakkı: ${left}.` : "";
+    return { error: `E-posta veya parola hatalı.${hint}`, values: { email } };
+  }
   if (!user.active) return { error: "Hesabınız pasif durumdadır. Lütfen yöneticiyle iletişime geçin.", values: { email } };
 
+  clearLoginFails(email);
   await startSession(user);
   const home = ROLE_HOME[user.role];
   redirect(next.startsWith(home) ? next : home);
@@ -53,7 +60,7 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
   if (Object.keys(fieldErrors).length) return { fieldErrors, values };
 
   const user = addUser({ ...values, role: "musteri" });
-  passwords[user.id] = password;
+  await setPassword(user.id, password);
   await startSession(user);
   redirect(ROLE_HOME.musteri);
 }

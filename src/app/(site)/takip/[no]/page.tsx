@@ -49,7 +49,7 @@ export default async function TrackingPage({ params }: PageProps<"/takip/[no]">)
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <StatusBadge status={s.status} />
-                  <AutoRefresh />
+                  <AutoRefresh trackingNo={s.trackingNo} />
                 </div>
               </div>
               <div className="mt-8">
