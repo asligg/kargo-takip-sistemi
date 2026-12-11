@@ -10,14 +10,21 @@ import bcrypt from "bcryptjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getCredentials, getUser, setLoginState } from "./data";
+import { cache } from "react";
+import { getCredentials, getPasswordChangedAt, getUser, setLoginState } from "./data";
 import type { Role, User } from "./types";
 
 export const SESSION_COOKIE = "kt_session";
 export const ROLE_COOKIE = "kt_role"; // yalnızca arayüz ipucu (menüde "Panelim" bağlantısı); yetki kontrolünde kullanılmaz
 
 const SESSION_HOURS = 8;
-const SECRET = process.env.SESSION_SECRET || "gelistirme-ortami-icin-gizli-anahtar";
+/** Oturum imza anahtarı. Canlı ortamda tanımlı olmak zorundadır; geliştirmede yerel bir anahtar kullanılır. */
+function secret(): string {
+  const s = process.env.SESSION_SECRET;
+  if (s) return s;
+  if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET ortam değişkeni tanımlı değil.");
+  return "gelistirme-ortami-icin-gizli-anahtar";
+}
 
 /* ---------------- Parola özetleme ---------------- */
 
@@ -58,7 +65,7 @@ export async function checkCredentials(email: string, password: string): Promise
 
 /* ---------------- İmzalı oturum çerezi ---------------- */
 
-const sign = (data: string) => createHmac("sha256", SECRET).update(data).digest("base64url");
+const sign = (data: string) => createHmac("sha256", secret()).update(data).digest("base64url");
 
 function createToken(userId: string): string {
   const data = `${userId}.${Date.now() + SESSION_HOURS * 3600_000}`;
@@ -66,7 +73,7 @@ function createToken(userId: string): string {
 }
 
 /** İmzası geçerli ve süresi dolmamış çerezden kullanıcı kimliğini çıkarır */
-function readToken(token: string | undefined): string | null {
+function readToken(token: string | undefined): { userId: string; issuedAt: number } | null {
   if (!token) return null;
   const i = token.lastIndexOf(".");
   if (i < 0) return null;
@@ -75,15 +82,19 @@ function readToken(token: string | undefined): string | null {
   const b = Buffer.from(sign(data));
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   const [userId, exp] = data.split(".");
-  return Number(exp) > Date.now() ? userId : null;
+  if (!(Number(exp) > Date.now())) return null;
+  return { userId, issuedAt: Number(exp) - SESSION_HOURS * 3600_000 };
 }
 
-export async function getSessionUser(): Promise<User | null> {
-  const id = readToken((await cookies()).get(SESSION_COOKIE)?.value);
-  if (!id) return null;
-  const user = await getUser(id);
-  return user && user.active ? user : null;
-}
+export const getSessionUser = cache(async (): Promise<User | null> => {
+  const t = readToken((await cookies()).get(SESSION_COOKIE)?.value);
+  if (!t) return null;
+  const [user, changedAt] = await Promise.all([getUser(t.userId), getPasswordChangedAt(t.userId)]);
+  if (!user || !user.active) return null;
+  // Parola, oturum açıldıktan sonra değiştiyse (ör. sıfırlandıysa) bu oturum artık geçersizdir
+  if (changedAt && changedAt.getTime() > t.issuedAt + 1000) return null;
+  return user;
+});
 
 /** Korumalı sayfalarda rol kontrolü; nihai yetki kontrolü sunucu tarafında yapılır (FR-03). */
 export async function requireRole(role: Role): Promise<User> {

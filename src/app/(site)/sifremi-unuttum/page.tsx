@@ -4,11 +4,7 @@ import { ForgotPasswordForm } from "./forgot-form";
 
 export const metadata: Metadata = { title: "Şifremi Unuttum" };
 
-/**
- * Parola sıfırlama talebi.
- * Arayüz hazırdır; sıfırlama bağlantısının e-postayla gönderilmesi (tek kullanımlık, süreli bağlantı)
- * e-posta altyapısı (Resend) ile birlikte sonraki aşamada eklenecektir.
- */
+/** Parola sıfırlama talebi: kayıtlı e-postaya tek kullanımlık, 30 dakika geçerli bağlantı gönderilir */
 export default function ForgotPasswordPage() {
   return (
     <div className="mx-auto max-w-md px-4 py-12">

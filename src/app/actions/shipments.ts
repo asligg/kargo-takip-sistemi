@@ -26,6 +26,8 @@ import type { DeliveryOption, Party, ShipmentStatus } from "@/lib/types";
 import type { FormState } from "./auth";
 
 const PHONE_RE = /^0?5\d{2}\s?\d{3}\s?\d{2}\s?\d{2}$/;
+/** Değerlendirme yorumunun en fazla uzunluğu (formdaki maxLength ile aynı) */
+const MAX_COMMENT = 300;
 
 function readParty(f: FormData, p: "sender" | "receiver"): Party {
   const g = (k: string) => String(f.get(`${p}_${k}`) ?? "").trim();
@@ -206,8 +208,12 @@ export async function rateAction(_prev: FormState, f: FormData): Promise<FormSta
   if (!s || (s.customerId !== user.id && s.receiver.email?.toLowerCase() !== user.email.toLowerCase())) return { error: "Bu gönderiyi puanlama yetkiniz yok." };
   const delivery = Number(f.get("delivery"));
   const courier = Number(f.get("courier"));
-  if (!(delivery >= 1 && delivery <= 5) || !(courier >= 1 && courier <= 5)) return { error: "Lütfen her iki puanı da 1–5 arasında seçin." };
-  await rateShipment(no, { delivery, courier, comment: String(f.get("comment") ?? "").trim() || undefined });
+  const okScore = (n: number) => Number.isInteger(n) && n >= 1 && n <= 5;
+  if (!okScore(delivery) || !okScore(courier)) return { error: "Lütfen her iki puanı da 1–5 arasında seçin." };
+  const comment = String(f.get("comment") ?? "").trim();
+  // Formdaki 300 karakter sınırı sunucuda da kontrol edilir (form atlanarak gönderilen isteklere karşı)
+  if (comment.length > MAX_COMMENT) return { error: `Yorum en fazla ${MAX_COMMENT} karakter olabilir.` };
+  await rateShipment(no, { delivery, courier, comment: comment || undefined });
   revalidatePath("/", "layout");
   return { values: { ok: "1" } };
 }

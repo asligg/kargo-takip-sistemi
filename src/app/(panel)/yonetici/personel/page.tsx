@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { toggleUserAction } from "@/app/actions/admin";
+import { sendResetLinkAction, toggleUserAction } from "@/app/actions/admin";
 import { StaffForm } from "@/components/forms/admin-forms";
-import { PageHeader } from "@/components/ui/card";
+import { Alert, PageHeader } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth";
 import { branchMap, listBranches, listUsers } from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/nav";
@@ -9,8 +9,9 @@ import { ROLE_LABEL } from "@/lib/nav";
 export const metadata: Metadata = { title: "Personel ve Kuryeler" };
 
 /** Personel ve kurye hesaplarının yönetimi (FR-19) */
-export default async function AdminStaff() {
+export default async function AdminStaff({ searchParams }: PageProps<"/yonetici/personel">) {
   await requireRole("yonetici");
+  const { sifirlama } = await searchParams;
   const users = (await listUsers()).filter((u) => u.role !== "yonetici");
   const branchById = await branchMap();
   const branches = (await listBranches())
@@ -20,6 +21,14 @@ export default async function AdminStaff() {
   return (
     <>
       <PageHeader title="Personel ve Kuryeler" description="Şube personeli ve kurye hesapları yalnızca yönetici tarafından oluşturulur." />
+      {typeof sifirlama === "string" && (
+        <div className="mb-4">
+          <Alert tone="success">
+            <strong>{sifirlama}</strong> adresine parola sıfırlama bağlantısı gönderildi (30 dakika geçerli). E-posta servisi kapalıysa gönderim
+            bildirim kayıtlarına yazılır.
+          </Alert>
+        </div>
+      )}
       <div className="mb-6">
         <StaffForm branches={branches} />
       </div>
@@ -50,12 +59,22 @@ export default async function AdminStaff() {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <form action={toggleUserAction}>
-                    <input type="hidden" name="id" value={u.id} />
-                    <button type="submit" className="text-sm font-medium text-brand-700 hover:underline">
-                      {u.active ? "Pasifleştir" : "Aktifleştir"}
-                    </button>
-                  </form>
+                  <div className="flex justify-end gap-x-4 whitespace-nowrap">
+                    {u.active && (
+                      <form action={sendResetLinkAction}>
+                        <input type="hidden" name="id" value={u.id} />
+                        <button type="submit" className="text-sm font-medium text-slate-600 hover:underline" aria-label={`${u.name} için parola sıfırlama bağlantısı gönder`}>
+                          Parola sıfırla
+                        </button>
+                      </form>
+                    )}
+                    <form action={toggleUserAction}>
+                      <input type="hidden" name="id" value={u.id} />
+                      <button type="submit" className="text-sm font-medium text-brand-700 hover:underline">
+                        {u.active ? "Pasifleştir" : "Aktifleştir"}
+                      </button>
+                    </form>
+                  </div>
                 </td>
               </tr>
             ))}

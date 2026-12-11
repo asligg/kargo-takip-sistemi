@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { hashPassword, requireRole } from "@/lib/auth";
-import { addBranch, addUser, findUserByEmail, getBranch, getTariff, toggleUser, updateTariff } from "@/lib/data";
+import { addBranch, addUser, findUserByEmail, getBranch, getTariff, getUser, toggleUser, updateTariff } from "@/lib/data";
+import { requestPasswordReset } from "@/lib/password-reset";
 import type { BranchType, Role } from "@/lib/types";
 import type { FormState } from "./auth";
 
@@ -73,4 +75,13 @@ export async function updateTariffAction(_prev: FormState, f: FormData): Promise
   await updateTariff(prices);
   revalidatePath("/", "layout");
   return { values: { ok: "1" } };
+}
+
+/** Yönetici, parolasını unutan personele/kuryeye/müşteriye parola sıfırlama bağlantısı gönderir */
+export async function sendResetLinkAction(f: FormData) {
+  await requireRole("yonetici");
+  const user = await getUser(String(f.get("id") ?? ""));
+  if (!user || user.role === "yonetici") redirect("/yonetici/personel");
+  await requestPasswordReset(user.email);
+  redirect(`/yonetici/personel?sifirlama=${encodeURIComponent(user.email)}`);
 }

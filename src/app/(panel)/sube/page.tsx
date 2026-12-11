@@ -13,7 +13,7 @@ export default async function BranchHome() {
   const user = await requireRole("sube");
   const branch = (await getBranch(user.branchId!))!;
   const { here, awaitingAssign, awaitingPickup, outForDelivery } = await listBranchShipments(branch.id);
-  const mails = (await listOutbox()).slice(0, 5);
+  const mails = (await listOutbox(branch.id)).slice(0, 5);
 
   return (
     <>
@@ -65,12 +65,23 @@ export default async function BranchHome() {
             ) : (
               <ul className="space-y-3">
                 {mails.map((m) => (
-                  <li key={m.date + m.to} className="flex gap-3 text-sm">
+                  <li key={m.id} className="flex gap-3 text-sm">
                     <Mail size={16} className="mt-0.5 shrink-0 text-brand-600" aria-hidden />
                     <div className="min-w-0">
                       <p className="truncate font-medium text-slate-800">{m.to}</p>
                       <p className="text-slate-600">{m.subject}</p>
-                      <p className="text-xs text-slate-400">{formatDateTime(m.date)}</p>
+                      <p className="text-xs text-slate-400">
+                        {formatDateTime(m.date)} ·{" "}
+                        {m.state === "gonderildi" ? (
+                          <span className="font-medium text-emerald-700">e-posta gönderildi</span>
+                        ) : m.state === "sirada" ? (
+                          <span>gönderim sırasında</span>
+                        ) : m.state === "hata" ? (
+                          <span className="font-medium text-rose-700">gönderilemedi</span>
+                        ) : (
+                          <span>kayıt (e-posta servisi kapalı)</span>
+                        )}
+                      </p>
                     </div>
                   </li>
                 ))}

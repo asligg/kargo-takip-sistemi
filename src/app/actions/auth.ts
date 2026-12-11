@@ -1,7 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { checkCredentials, endSession, hashPassword, startSession } from "@/lib/auth";
+import { checkCredentials, endSession, getSessionUser, hashPassword, startSession } from "@/lib/auth";
+import { changePassword, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { addUser, findUserByEmail, getUser } from "@/lib/data";
 import { ROLE_HOME } from "@/lib/nav";
 
@@ -66,4 +67,53 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
 export async function logoutAction() {
   await endSession();
   redirect("/giris");
+}
+
+/* ---------------- Parola sıfırlama ve değiştirme ---------------- */
+
+const MIN_PASSWORD = 8;
+
+function checkNewPassword(password: string, password2: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (password.length < MIN_PASSWORD) e.password = `Parola en az ${MIN_PASSWORD} karakter olmalıdır.`;
+  else if (password.length > 128) e.password = "Parola en fazla 128 karakter olabilir.";
+  else if (password !== password2) e.password2 = "Parolalar eşleşmiyor.";
+  return e;
+}
+
+/** "Şifremi unuttum": kayıtlıysa e-postaya sıfırlama bağlantısı gönderir; her durumda aynı yanıt verilir */
+export async function requestResetAction(_prev: FormState, f: FormData): Promise<FormState> {
+  const email = String(f.get("email") ?? "").trim();
+  if (!EMAIL_RE.test(email)) return { fieldErrors: { email: "Geçerli bir e-posta adresi girin." }, values: { email } };
+  const { devLink } = await requestPasswordReset(email);
+  return { values: { ok: "1", email, ...(devLink ? { devLink } : {}) } };
+}
+
+/** Sıfırlama bağlantısıyla yeni parola belirleme */
+export async function resetPasswordAction(_prev: FormState, f: FormData): Promise<FormState> {
+  const token = String(f.get("anahtar") ?? "");
+  const password = String(f.get("password") ?? "");
+  const fieldErrors = checkNewPassword(password, String(f.get("password2") ?? ""));
+  if (Object.keys(fieldErrors).length) return { fieldErrors };
+  if (!(await resetPassword(token, password))) {
+    return { error: "Bağlantının süresi dolmuş ya da daha önce kullanılmış. Lütfen yeni bir sıfırlama bağlantısı isteyin." };
+  }
+  await endSession();
+  redirect("/giris?sifre=yenilendi");
+}
+
+/** Profilde parola değiştirme (mevcut parola doğrulanır; diğer cihazlardaki oturumlar kapanır) */
+export async function changePasswordAction(_prev: FormState, f: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  if (!user) redirect("/giris");
+  const current = String(f.get("current") ?? "");
+  const password = String(f.get("password") ?? "");
+  const fieldErrors = checkNewPassword(password, String(f.get("password2") ?? ""));
+  if (!current) fieldErrors.current = "Mevcut parolanızı girin.";
+  else if (current === password && !fieldErrors.password) fieldErrors.password = "Yeni parola eskisinden farklı olmalıdır.";
+  if (Object.keys(fieldErrors).length) return { fieldErrors };
+  if (!(await changePassword(user.id, current, password))) return { fieldErrors: { current: "Mevcut parola hatalı." } };
+  // Bu cihazdaki oturum yenilenir; parola değişmeden önce açılmış diğer oturumlar geçersiz olur
+  await startSession(user);
+  return { values: { ok: "1" } };
 }

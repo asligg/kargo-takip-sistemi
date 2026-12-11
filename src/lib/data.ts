@@ -7,7 +7,11 @@ import "server-only";
 import { cache } from "react";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
+import { PREF_LABEL } from "./delivery-pref";
+import { formatDate } from "./format";
 import { estimateCo2, GREEN_POINTS, nextGreenDate } from "./green";
+import { appUrl, mailEnabled, NO_MAIL_SERVICE, scheduleOutboxDelivery } from "./mail";
+import { STATUS_LABEL } from "./status";
 import type { Address, Branch, DeliveryPref, Rating, Role, Shipment, ShipmentStatus, TariffRow, User } from "./types";
 
 export const MAX_CODE_ATTEMPTS = 3;
@@ -131,6 +135,10 @@ export async function updateUser(id: string, patch: Partial<Pick<User, "name" | 
 }
 
 /* ---------------- Giriş doğrulama için kimlik bilgileri ---------------- */
+
+export async function getPasswordChangedAt(userId: string): Promise<Date | null> {
+  return (await prisma.user.findUnique({ where: { id: userId }, select: { passwordChangedAt: true } }))?.passwordChangedAt ?? null;
+}
 
 export async function getCredentials(email: string) {
   return prisma.user.findUnique({
@@ -272,11 +280,36 @@ export async function updateStatus(trackingNo: string, status: ShipmentStatus, b
   const s = await tx.shipment.update({
     where: { trackingNo },
     data: { status, history: { create: { status, branchId: branchId ?? null, note: note ?? null } } },
-    select: { receiverEmail: true },
+    select: { receiverEmail: true, receiverName: true, estimatedDelivery: true, deliveryCode: { select: { code: true } } },
   });
   if (s.receiverEmail) {
-    await tx.notification.create({ data: { to: s.receiverEmail, subject: `${trackingNo} numaralı gönderinizin durumu güncellendi`, trackingNo } });
+    const branch = branchId ? (await tx.branch.findUnique({ where: { id: branchId }, select: { name: true } }))?.name : undefined;
+    await tx.notification.create({
+      data: {
+        to: s.receiverEmail,
+        subject: status === "DAGITIMDA" ? `${trackingNo}: kargonuz dağıtımda, teslimat kodunuz` : `${trackingNo} numaralı gönderinizin durumu güncellendi`,
+        body: statusMailText(trackingNo, status, s.receiverName, { branch, note, code: s.deliveryCode?.code, eta: s.estimatedDelivery }),
+        trackingNo,
+      },
+    });
+    scheduleOutboxDelivery();
   }
+}
+
+/** Durum değişikliği e-postasının metni (FR-14, FR-17; teslimden sonra puanlama bağlantısı) */
+function statusMailText(no: string, status: ShipmentStatus, name: string, o: { branch?: string; note?: string; code?: string; eta: string }): string {
+  const lines = [`Merhaba ${name},`, `${no} numaralı gönderinizin yeni durumu: ${STATUS_LABEL[status]}${o.branch ? ` (${o.branch})` : ""}.`];
+  if (status === "DAGITIMDA" && o.code) {
+    lines.push(`Kargonuz bugün kurye ile adresinize getirilecek. Teslimat doğrulama kodunuz: ${o.code}\nBu kodu yalnızca kargonuzu teslim alırken kuryeye söyleyin.`);
+  } else if (status === "TESLIM_EDILDI") {
+    lines.push(`Kargonuz teslim edildi. Teslimatı ve kuryeyi değerlendirmek için (Yeşil Kargo hesabınızla giriş yaparak):\n${appUrl(`/musteri/gonderi/${no}`)}`);
+  } else if (status === "TESLIM_EDILEMEDI") {
+    lines.push(`Kargonuz teslim edilemedi${o.note ? `: ${o.note}` : ""}. Teslimatı yeniden planlamak için:\n${appUrl(`/teslimat-yonet/${no}`)}`);
+  } else if (status !== "IADE") {
+    lines.push(`Tahmini teslim tarihi: ${formatDate(o.eta)}. Evde olmayacaksanız teslimatı yönetebilirsiniz:\n${appUrl(`/teslimat-yonet/${no}`)}`);
+  }
+  lines.push(`Gönderinizi takip etmek için:\n${appUrl(`/takip/${no}`)}`);
+  return lines.join("\n\n");
 }
 
 const newCode = () => String(Math.floor(100000 + Math.random() * 900000));
@@ -358,9 +391,17 @@ export async function setDeliveryPref(trackingNo: string, pref: Omit<DeliveryPre
       await tx.deliveryPreference.upsert({ where: { trackingNo }, create: { trackingNo, ...data }, update: data });
     }
     if (s.receiver.email) {
-      await tx.notification.create({ data: { to: s.receiver.email, subject: `${trackingNo} için teslimat tercihiniz kaydedildi`, trackingNo } });
+      const code = p.option === "SUBEDEN" ? (await tx.deliveryCode.findUnique({ where: { trackingNo } }))?.code : undefined;
+      const lines = [
+        `Merhaba ${s.receiver.name},`,
+        `${trackingNo} numaralı gönderiniz için teslimat tercihiniz kaydedildi: ${PREF_LABEL[p.option]}${p.date ? ` (${formatDate(p.date)})` : ""}${p.neighbor ? ` – ${p.neighbor}` : ""}.`,
+      ];
+      if (code) lines.push(`Kargonuz varış şubesine ulaştığında şubeden teslim alabilirsiniz. Teslim için doğrulama kodunuz: ${code}`);
+      lines.push(`Gönderinizi takip etmek için:\n${appUrl(`/takip/${trackingNo}`)}`);
+      await tx.notification.create({ data: { to: s.receiver.email, subject: `${trackingNo} için teslimat tercihiniz kaydedildi`, body: lines.join("\n\n"), trackingNo } });
     }
   });
+  scheduleOutboxDelivery();
 }
 
 function co2(s: Shipment, branches: Map<string, Branch>) {
@@ -413,6 +454,41 @@ export async function rateShipment(trackingNo: string, rating: Rating) {
   await prisma.rating.create({ data: { trackingNo, delivery: rating.delivery, courier: rating.courier, comment: rating.comment ?? null } });
 }
 
+export interface RatingRow {
+  trackingNo: string;
+  date: string;
+  delivery: number;
+  courier: number;
+  comment?: string;
+  courierName?: string;
+  branchName: string;
+  customerName: string;
+}
+
+/** Yönetici raporları: en son yapılan değerlendirmeler (puan ve yorumlar) */
+export async function listRecentRatings(limit = 30): Promise<RatingRow[]> {
+  const rows = await prisma.rating.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: {
+      shipment: {
+        select: { senderName: true, receiverName: true, customerId: true, courier: { select: { name: true } }, destBranch: { select: { name: true } } },
+      },
+    },
+  });
+  return rows.map((r) => ({
+    trackingNo: r.trackingNo,
+    date: r.createdAt.toISOString(),
+    delivery: r.delivery,
+    courier: r.courier,
+    comment: opt(r.comment),
+    courierName: r.shipment.courier?.name,
+    branchName: r.shipment.destBranch.name,
+    // Değerlendirmeyi gönderiyi oluşturan müşteri ya da üye alıcı yapar
+    customerName: r.shipment.customerId ? r.shipment.senderName : r.shipment.receiverName,
+  }));
+}
+
 /** Demo amaçlı: arayüzde doğrulama kodunu göstermek için (gerçekte yalnızca alıcının e-postasına gider) */
 export async function demoDeliveryCode(trackingNo: string): Promise<string | undefined> {
   return (await prisma.deliveryCode.findUnique({ where: { trackingNo } }))?.code;
@@ -421,15 +497,32 @@ export async function demoDeliveryCode(trackingNo: string): Promise<string | und
 /* ---------------- Bildirim (FR-17) ---------------- */
 
 export interface SentMail {
+  id: number;
   to: string;
   subject: string;
   date: string;
+  /** gonderildi: e-posta gitti · sirada: gönderilecek · hata: gönderilemedi · kayit: e-posta servisi kapalı, yalnızca kayıt */
+  state: "gonderildi" | "sirada" | "hata" | "kayit";
 }
 
-/** Son gönderilen bildirimler (e-posta gönderimi sonraki aşamada Resend ile yapılacak) */
-export async function listOutbox(): Promise<SentMail[]> {
-  const rows = await prisma.notification.findMany({ orderBy: { date: "desc" }, take: 20 });
-  return rows.map((n) => ({ to: n.to, subject: n.subject, date: n.date.toISOString() }));
+/** Son bildirimler ve e-posta gönderim durumları */
+export async function listOutbox(branchId: string): Promise<SentMail[]> {
+  // Şube personeli yalnızca kendi şubesinden çıkan ya da şubesine gelen gönderilerin bildirimlerini görür
+  // (parola sıfırlama gibi gönderiye bağlı olmayan e-postalar listelenmez)
+  const rows = await prisma.notification.findMany({
+    where: { shipment: { OR: [{ originBranchId: branchId }, { destBranchId: branchId }] } },
+    orderBy: { date: "desc" },
+    take: 20,
+  });
+  return rows.map((n) => ({
+    id: n.id,
+    to: n.to,
+    subject: n.subject,
+    date: n.date.toISOString(),
+    state: n.error
+      ? n.error.startsWith(NO_MAIL_SERVICE) ? "kayit" : "hata"
+      : n.sentAt ? "gonderildi" : mailEnabled() ? "sirada" : "kayit",
+  }));
 }
 
 /* ---------------- İstatistik ---------------- */

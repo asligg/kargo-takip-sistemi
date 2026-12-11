@@ -48,24 +48,27 @@ enum DeliveryOption {
 
 /// 1. Kullanıcı: müşteri, şube personeli, kurye ve yönetici hesapları
 model User {
-  id           String    @id @default(cuid())
-  name         String
-  email        String    @unique
-  phone        String
-  role         Role
-  passwordHash String
-  active       Boolean   @default(true)
-  greenPoints  Int       @default(0)
-  failedLogins Int       @default(0)
-  lockedUntil  DateTime?
-  createdAt    DateTime  @default(now())
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  phone             String
+  role              Role
+  passwordHash      String
+  active            Boolean   @default(true)
+  greenPoints       Int       @default(0)
+  failedLogins      Int       @default(0)
+  lockedUntil       DateTime?
+  /// Parola değiştiğinde önceki oturumlar geçersiz sayılır
+  passwordChangedAt DateTime?
+  createdAt         DateTime  @default(now())
 
   branchId String?
   branch   Branch? @relation(fields: [branchId], references: [id])
 
   addresses        Address[]
-  sentShipments    Shipment[] @relation("CustomerShipments")
-  courierShipments Shipment[] @relation("CourierShipments")
+  resetTokens      PasswordResetToken[]
+  sentShipments    Shipment[]           @relation("CustomerShipments")
+  courierShipments Shipment[]           @relation("CourierShipments")
 
   @@index([role])
 }
@@ -109,9 +112,9 @@ model Branch {
 
 /// 4–5. Gönderi ve paket bilgisi
 model Shipment {
-  trackingNo String         @id // KT + YYYYMMDD + sıra
-  status     ShipmentStatus @default(OLUSTURULDU)
-  createdAt  DateTime       @default(now())
+  trackingNo        String         @id // KT + YYYYMMDD + sıra
+  status            ShipmentStatus @default(OLUSTURULDU)
+  createdAt         DateTime       @default(now())
   estimatedDelivery String // YYYY-MM-DD
 
   senderName     String
@@ -203,14 +206,33 @@ model TariffRow {
   price   Float
 }
 
-/// 9. Bildirim kaydı (alıcıya gönderilen e-postalar)
+/// 9. Bildirim kaydı (giden kutusu): e-postalar önce buraya yazılır, işlem tamamlanınca gönderilir
 model Notification {
-  id         Int      @id @default(autoincrement())
+  id         Int       @id @default(autoincrement())
   to         String
   subject    String
-  date       DateTime @default(now())
+  body       String? // düz metin içerik (bağlantılar dahil)
+  date       DateTime  @default(now())
+  sentAt     DateTime? // gönderim denendiği zaman; boşsa sırada bekliyor
+  error      String? // gönderim hatası (varsa)
   trackingNo String?
   shipment   Shipment? @relation(fields: [trackingNo], references: [trackingNo], onDelete: SetNull)
+
+  @@index([sentAt, date])
+}
+
+/// Parola sıfırlama bağlantıları: anahtarın yalnızca SHA-256 özeti saklanır; tek kullanımlık, 30 dk geçerli
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 /// 10. Puanlama (yalnızca teslim edilen gönderiye bir kez)

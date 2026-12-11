@@ -15,7 +15,7 @@ function Stars({ name, label, value, onChange }: { name: string; label: string; 
       <div className="flex gap-1">
         {[1, 2, 3, 4, 5].map((n) => (
           <label key={n} className="cursor-pointer">
-            <input type="radio" name={name} value={n} checked={value === n} onChange={() => onChange(n)} className="peer sr-only" />
+            <input type="radio" name={`${name}-secim`} value={n} checked={value === n} onChange={() => onChange(n)} className="peer sr-only" />
             <Star
               size={30}
               aria-hidden
@@ -25,6 +25,8 @@ function Stars({ name, label, value, onChange }: { name: string; label: string; 
           </label>
         ))}
       </div>
+      {/* Seçim gizli alanda tutulur: form hata ile döndüğünde (React form sıfırlaması) puan kaybolmaz */}
+      <input type="hidden" name={name} value={value || ""} />
     </fieldset>
   );
 }
@@ -34,6 +36,7 @@ export function RatingForm({ trackingNo }: { trackingNo: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(rateAction, {});
   const [delivery, setDelivery] = useState(0);
   const [courier, setCourier] = useState(0);
+  const [comment, setComment] = useState("");
 
   if (state.values?.ok) return <Alert tone="success">Değerlendirmeniz için teşekkür ederiz!</Alert>;
 
@@ -46,7 +49,8 @@ export function RatingForm({ trackingNo }: { trackingNo: string }) {
         <Stars name="courier" label="Kurye" value={courier} onChange={setCourier} />
       </div>
       <Field label="Yorum (isteğe bağlı)" htmlFor="comment">
-        <Textarea id="comment" name="comment" rows={2} maxLength={300} />
+        <Textarea id="comment" rows={2} maxLength={300} value={comment} onChange={(e) => setComment(e.target.value)} />
+        <input type="hidden" name="comment" value={comment} />
       </Field>
       <Button type="submit" disabled={pending || !delivery || !courier}>
         {pending ? "Gönderiliyor…" : "Değerlendir"}

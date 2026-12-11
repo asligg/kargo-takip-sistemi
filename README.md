@@ -52,6 +52,29 @@ Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Var�
 - Aynı e-posta ile art arda 5 hatalı girişte hesap 15 dakika kilitlenir.
 - Korumalı paneller önce `proxy.ts` ile, ardından her sayfada sunucu tarafında rol kontrolüyle (`requireRole`) korunur.
 - İmza anahtarı `SESSION_SECRET` ortam değişkeninden okunur (`.env.example` dosyasına bakın).
+- **Şifremi unuttum:** Giriş ekranındaki bağlantıyla e-postaya tek kullanımlık, 30 dakika geçerli sıfırlama bağlantısı gönderilir.
+  Bağlantıdaki anahtarın veritabanında yalnızca SHA-256 özeti tutulur; aynı hesap için 15 dakikada en fazla 3 bağlantı üretilir.
+  Kayıtlı olmayan e-posta için de aynı yanıt verilir. E-posta servisi tanımlı değilken (geliştirme) bağlantı ekranda gösterilir.
+- **Parola değiştirme:** Müşteri, Profilim sayfasından mevcut parolasını doğrulayarak parolasını değiştirir.
+  Parola değiştiğinde ya da sıfırlandığında önceki oturumlar (diğer cihazlar) geçersiz olur.
+
+## E-posta bildirimleri
+
+E-postalar **giden kutusu** yaklaşımıyla gönderilir: gönderi işlemiyle aynı veritabanı işleminde `Notification` tablosuna yazılır,
+yanıt kullanıcıya döndükten sonra (`after`) **Resend** ile gönderilir. E-posta servisi yavaşlasa da kargo işlemi etkilenmez.
+
+| Olay | Alıcıya giden e-posta |
+|---|---|
+| Her durum değişikliği | Yeni durum, şube, tahmini teslim tarihi, takip ve "teslimatı yönet" bağlantıları |
+| Dağıtıma çıkış | 6 haneli teslimat doğrulama kodu |
+| Teslim edildi | Teslimatı ve kuryeyi değerlendirme bağlantısı |
+| Teslim edilemedi | Nedeni ve teslimatı yeniden planlama bağlantısı |
+| Teslimat tercihi | Kaydedilen tercih; "şubeden alacağım" seçildiyse doğrulama kodu |
+| Şifremi unuttum | Parola sıfırlama bağlantısı (içeriği kayda yazılmaz) |
+
+`RESEND_API_KEY` tanımlı değilse e-postalar yalnızca kayda yazılır; şube panelindeki "Son gönderilen bildirimler" alanında
+her e-postanın durumu (gönderildi / sırada / gönderilemedi / kayıt) görünür. Alan adı doğrulanmadan Resend yalnızca
+hesabı açan kişinin kendi adresine gönderim yapar.
 
 ## Backend ile iletişim
 
@@ -74,14 +97,13 @@ Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Var�
 - **Recharts** — yönetici paneli grafikleri
 - **PostgreSQL + Prisma ORM** — veritabanı, şema ve migration'lar (`prisma/schema.prisma`)
 - **bcryptjs** — parola özetleme
-- Planlanan: **Resend** (e-posta), **Vercel** (yayın)
+- **Resend** — e-posta gönderimi (API anahtarı isteğe bağlı)
 
 ## Proje durumu
 
-Tüm ekranlar **PostgreSQL** veritabanı üzerinde (Prisma ORM) çalışır; giriş doğrulama (bcrypt + imzalı oturum çerezi)
-ve takip API'si tamamlanmıştır. Örnek veriler `npm run db:seed` ile yüklenir. E-posta bildirimleri şimdilik
-veritabanındaki `Notification` tablosuna kaydedilip şube panelinde listelenir; gerçek gönderim (Resend) ve Vercel yayını
-sonraki aşamada eklenecektir.
+Tüm ekranlar **PostgreSQL** veritabanı üzerinde (Prisma ORM) çalışır. Giriş doğrulama, parola sıfırlama ve değiştirme,
+takip API'si, e-posta bildirimleri ve yönetici raporlarındaki müşteri değerlendirmeleri tamamlanmıştır.
+Örnek veriler `npm run db:seed` ile yüklenir.
 
 ## Kurulum
 
@@ -91,7 +113,7 @@ Gereksinimler: Node.js 20.9 veya üzeri, PostgreSQL 15 veya üzeri
 git clone https://github.com/asligg/kargo-takip-sistemi.git
 cd kargo-takip-sistemi
 npm install
-cp .env.example .env.local   # DATABASE_URL ve SESSION_SECRET değerlerini düzenleyin
+cp .env.example .env.local   # DATABASE_URL, SESSION_SECRET (ve isteğe bağlı RESEND_API_KEY) değerlerini düzenleyin
 npm run db:migrate           # veritabanını ve tabloları oluşturur
 npm run db:seed              # örnek verileri yükler
 npm run dev
@@ -146,7 +168,7 @@ Kurye ekranında teslimat denemesi için demo doğrulama kodu ekranda gösterili
 
 ```
 prisma/
-  schema.prisma        # veritabanı şeması (10 tablo)
+  schema.prisma        # veritabanı şeması (11 tablo)
   migrations/          # şema değişiklik geçmişi
   seed.ts              # örnek veri yükleme
   seed-extra.ts        # ek örnek veri üretimi (şube, kurye, gönderi)
@@ -167,6 +189,8 @@ src/
     forms/             # gönderi, durum güncelleme, teslimat, yönetim formları
   lib/
     data.ts            # veri erişim katmanı (Prisma sorguları)
+    mail.ts            # e-posta gönderimi (Resend, giden kutusu)
+    password-reset.ts  # parola sıfırlama ve değiştirme
     db.ts              # PostgreSQL bağlantısı
     auth.ts            # oturum ve rol kontrolü
     mock-data.ts       # örnek veriler (seed kaynağı)
