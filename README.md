@@ -4,6 +4,9 @@ Yeşil Kargo; bir kargo firmasının gönderi kabulünden teslimata kadar tüm s
 
 > İnternet Programlama dersi dönem projesi — Aslı Geçer (2023141068)
 
+**Canlı site:** https://kargo-takip-sistemi-virid.vercel.app
+(demo hesapların parolası `demo1234`; örnek: `musteri@demo.com`, `sube@demo.com`, `kurye@demo.com`, `yonetici@demo.com`)
+
 ## Özellikler
 
 | Rol | İşlevler |
@@ -104,6 +107,18 @@ hesabı açan kişinin kendi adresine gönderim yapar.
 Tüm ekranlar **PostgreSQL** veritabanı üzerinde (Prisma ORM) çalışır. Giriş doğrulama, parola sıfırlama ve değiştirme,
 takip API'si, e-posta bildirimleri ve yönetici raporlarındaki müşteri değerlendirmeleri tamamlanmıştır.
 Örnek veriler `npm run db:seed` ile yüklenir.
+
+## Canlı yayın (Vercel)
+
+Uygulama **Vercel** üzerinde, veritabanı **Prisma Postgres** (Frankfurt) üzerinde çalışır. `main` dalına her gönderimde site
+kendiliğinden yeniden yayınlanır. Derleme adımı (`npm run build`) sırasıyla şunları yapar:
+
+1. `prisma migrate deploy` — veritabanı şemasını günceller
+2. `prisma/seed-if-empty.ts` — veritabanı boşsa demo verilerini yükler (doluysa dokunmaz)
+3. `next build`
+
+Vercel ortam değişkenleri: `DATABASE_URL` (veritabanı entegrasyonu ekler), `SESSION_SECRET` (zorunlu),
+isteğe bağlı `APP_URL`, `RESEND_API_KEY`, `MAIL_FROM`.
 
 ## Kurulum
 
