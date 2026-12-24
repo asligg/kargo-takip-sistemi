@@ -110,6 +110,13 @@ export async function updateBranch(id: string, b: Pick<Branch, "name" | "city" |
   return r.count > 0;
 }
 
+/** Şubeyi siler; personeli, gönderisi veya durum kaydı olan şube silinmez (tek sorguda kontrol edilir) */
+export async function removeBranch(id: string): Promise<boolean> {
+  const none = { none: {} };
+  const r = await prisma.branch.deleteMany({ where: { id, staff: none, outgoing: none, incoming: none, statusEvents: none } });
+  return r.count > 0;
+}
+
 /* ---------------- Kullanıcılar ---------------- */
 
 export async function listUsers(role?: Role): Promise<User[]> {
@@ -162,25 +169,42 @@ export async function setLoginState(userId: string, failedLogins: number, locked
 
 /* ---------------- Adres defteri ---------------- */
 
-export async function listAddresses(userId: string): Promise<Address[]> {
-  const rows = await prisma.address.findMany({ where: { userId }, orderBy: { title: "asc" } });
-  return rows.map((a) => ({
+type AddressFields = { title: string; name: string; phone: string; email: string; city: string; district: string; address: string };
+
+function toAddress(a: Prisma.AddressGetPayload<object>): Address {
+  return {
     id: a.id,
     title: a.title,
     party: { name: a.name, phone: a.phone, email: opt(a.email), city: a.city, district: a.district, address: a.address, lat: opt(a.lat), lng: opt(a.lng) },
-  }));
+  };
 }
 
-export async function addAddress(userId: string, a: Omit<Address, "id">) {
-  const p = a.party;
-  await prisma.address.create({
-    data: { userId, title: a.title, name: p.name, phone: p.phone, email: p.email ?? null, city: p.city, district: p.district, address: p.address, lat: p.lat ?? null, lng: p.lng ?? null },
-  });
+export async function listAddresses(userId: string): Promise<Address[]> {
+  return (await prisma.address.findMany({ where: { userId }, orderBy: { title: "asc" } })).map(toAddress);
 }
 
-export async function removeAddress(userId: string, id: string) {
-  // Yalnızca kullanıcının kendi adresi silinebilir
-  await prisma.address.deleteMany({ where: { id, userId } });
+// Aşağıdaki işlemlerde userId koşulu, kullanıcının yalnızca kendi adresine erişmesini sağlar
+
+export async function getAddress(userId: string, id: string): Promise<Address | undefined> {
+  const a = await prisma.address.findFirst({ where: { id, userId } });
+  return a ? toAddress(a) : undefined;
+}
+
+export async function addAddress(userId: string, a: AddressFields): Promise<Address> {
+  return toAddress(await prisma.address.create({ data: { ...a, email: a.email || null, userId } }));
+}
+
+export async function updateAddress(userId: string, id: string, a: AddressFields): Promise<Address | undefined> {
+  const old = await prisma.address.findFirst({ where: { id, userId } });
+  if (!old) return undefined;
+  // Adres değiştiyse eski harita konumu artık geçerli değildir
+  const moved = old.address !== a.address || old.district !== a.district || old.city !== a.city;
+  await prisma.address.updateMany({ where: { id, userId }, data: { ...a, email: a.email || null, ...(moved ? { lat: null, lng: null } : {}) } });
+  return getAddress(userId, id);
+}
+
+export async function removeAddress(userId: string, id: string): Promise<boolean> {
+  return (await prisma.address.deleteMany({ where: { id, userId } })).count > 0;
 }
 
 /* ---------------- Tarife ---------------- */

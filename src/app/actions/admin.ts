@@ -5,30 +5,14 @@ import { redirect } from "next/navigation";
 import { hashPassword, requireRole } from "@/lib/auth";
 import { addBranch, addUser, findUserByEmail, getBranch, getTariff, getUser, toggleUser, updateBranch, updateTariff } from "@/lib/data";
 import { requestPasswordReset } from "@/lib/password-reset";
-import type { BranchType, Role } from "@/lib/types";
+import type { Role } from "@/lib/types";
+import { validateBranch } from "@/lib/validation";
 import type { FormState } from "./auth";
 
 /** Şube formunu okur ve doğrular (ekleme ve düzenleme aynı kuralları kullanır) */
 function readBranch(f: FormData) {
-  const v = {
-    name: String(f.get("name") ?? "").trim(),
-    city: String(f.get("city") ?? "").trim(),
-    type: (f.get("type") === "transfer" ? "transfer" : "sube") as BranchType,
-    address: String(f.get("address") ?? "").trim(),
-    phone: String(f.get("phone") ?? "").trim(),
-    lat: Number(f.get("lat")),
-    lng: Number(f.get("lng")),
-  };
-  const e: Record<string, string> = {};
-  if (v.name.length < 3) e.name = "Şube adı zorunludur.";
-  if (!v.city) e.city = "Şehir zorunludur.";
-  if (v.address.length < 10) e.address = "Adres zorunludur.";
-  if (!v.phone) e.phone = "Telefon zorunludur.";
-  if (!(v.lat >= 35 && v.lat <= 43)) e.lat = "Enlem 35–43 arasında olmalıdır.";
-  if (!(v.lng >= 25 && v.lng <= 45)) e.lng = "Boylam 25–45 arasında olmalıdır.";
-  const invalid: FormState | null = Object.keys(e).length
-    ? { fieldErrors: e, values: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) }
-    : null;
+  const { value: v, errors } = validateBranch(Object.fromEntries(f));
+  const invalid: FormState | null = errors ? { fieldErrors: errors, values: Object.fromEntries([...f].map(([k, x]) => [k, String(x)])) } : null;
   return { v, invalid };
 }
 
