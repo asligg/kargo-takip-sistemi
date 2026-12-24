@@ -91,7 +91,9 @@ hesabı açan kişinin kendi adresine gönderim yapar.
 
 - **Server Actions:** Formlar (giriş, kayıt, gönderi oluşturma, durum güncelleme, teslimat…) doğrudan sunucu fonksiyonlarına gönderilir;
   doğrulama sunucu tarafında yapılır ve alan bazlı hata mesajları forma geri döner.
-- **REST uç noktası:** `GET /api/takip/<takip-no>` gönderinin güncel durumunu JSON olarak döndürür (kişisel bilgi içermez).
+- **REST API:** `/api/oturum`, `/api/subeler`, `/api/adresler` ve `/api/takip` uçları GET, POST, PUT ve DELETE metotlarını, JSON gövdesini
+  ve uygun HTTP kodlarını kullanır. Tüm uçlar: [docs/API.md](docs/API.md). Adres düzenleme formu `PUT /api/adresler/:id` ile çalışır.
+- **Canlı takip:** `GET /api/takip/<takip-no>` gönderinin güncel durumunu JSON olarak döndürür (kişisel bilgi içermez).
   Takip sayfası bu uç noktayı 5 saniyede bir sorgular ve yalnızca durum değiştiğinde sayfayı yeniler.
 
 ```json
@@ -187,9 +189,15 @@ kuryeler `kurye15@demo.com` … `kurye44@demo.com`, müşteriler `deniz@demo.com
 Alıcısı demo hesap olan gönderilerde doğrulama kodu kurye ekranında gösterilir
 (ör. `KT2026110301` için `482913`). Gerçek sistemde kod yalnızca alıcının e-postasına gönderilir.
 
+## Test
+
+17 birim ve 14 API testi vardır; kapsam ve sonuçlar: [docs/TEST.md](docs/TEST.md).
+
 ## Klasör yapısı
 
 ```
+docs/                  # API dokümanı ve test raporu
+tests/                 # birim ve API testleri
 prisma/
   schema.prisma        # veritabanı şeması (12 tablo)
   migrations/          # şema değişiklik geçmişi
@@ -204,7 +212,7 @@ src/
       kurye/           # kurye paneli
       yonetici/        # yönetici paneli
     actions/           # Server Actions (form işlemleri, sunucu tarafı doğrulama)
-    api/takip/[no]/    # REST uç noktası: gönderi durumu (JSON)
+    api/               # REST API: oturum, subeler, adresler, takip (JSON)
   components/
     ui/                # Button, Card, Field gibi ortak bileşenler
     layout/            # site üst menüsü, panel kenar menüsü
@@ -217,6 +225,8 @@ src/
     db.ts              # PostgreSQL bağlantısı
     auth.ts            # oturum ve rol kontrolü
     mock-data.ts       # örnek veriler (seed kaynağı)
+    validation.ts      # form ve API'nin ortak doğrulama kuralları
+    api.ts             # REST API yardımcıları (hata yanıtı, yetki, JSON okuma)
     price.ts           # desi ve ücret hesaplama
     status.ts          # gönderi durumları
 ```
@@ -229,6 +239,8 @@ src/
 | `npm run build` | Üretim derlemesi alır |
 | `npm run start` | Derlenmiş uygulamayı çalıştırır |
 | `npm run lint` | ESLint kontrolü |
+| `npm test` | Birim testleri (sunucu gerektirmez) |
+| `npm run test:api` | REST API testleri (uygulama örnek verilerle çalışırken) |
 | `npm run db:migrate` | Prisma şemasından veritabanı tablolarını oluşturur / günceller |
 | `npm run db:seed` | Örnek verileri yükler (var olan veriler silinir) |
 | `npm run db:studio` | Tabloları tarayıcıda görüntüler (Prisma Studio) |
