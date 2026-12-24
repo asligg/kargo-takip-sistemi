@@ -4,15 +4,17 @@
  * veritabanı satırları burada uygulamanın tiplerine (lib/types.ts) dönüştürülür.
  */
 import "server-only";
+import { randomInt } from "node:crypto";
 import { cache } from "react";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
+import { type DispatchPlan, loadOf, planDispatch } from "./dispatch";
 import { PREF_LABEL } from "./delivery-pref";
 import { formatDate } from "./format";
 import { estimateCo2, GREEN_POINTS, nextGreenDate } from "./green";
-import { appUrl, mailEnabled, NO_MAIL_SERVICE, scheduleOutboxDelivery } from "./mail";
+import { appUrl, canMail, isRecordOnly, scheduleOutboxDelivery } from "./mail";
 import { STATUS_LABEL } from "./status";
-import type { Address, Branch, DeliveryPref, Rating, Role, Shipment, ShipmentStatus, TariffRow, User } from "./types";
+import type { Address, Branch, ContactMessage, DeliveryPref, Rating, Role, Shipment, ShipmentStatus, TariffRow, User } from "./types";
 
 export const MAX_CODE_ATTEMPTS = 3;
 
@@ -222,7 +224,9 @@ export async function listBranchShipments(branchId: string) {
   const arrived = (s: Shipment) => s.destBranchId === branchId && (s.status === "VARIS_SUBESINDE" || s.status === "TESLIM_EDILEMEDI");
   const pickup = (s: Shipment) => arrived(s) && s.deliveryPref?.option === "SUBEDEN";
   return {
-    here: all.filter((s) => currentBranchId(s) === branchId && !arrived(s) && !["TESLIM_EDILDI", "DAGITIMDA", "IADE"].includes(s.status)),
+    here: all.filter((s) => currentBranchId(s) === branchId && !arrived(s) && !["TESLIM_EDILDI", "DAGITIMDA", "DOGRUDAN_YOLDA", "IADE"].includes(s.status)),
+    /** Bu şubeye doğru yolda olanlar (ulaşınca varış kaydı yapılır) */
+    incoming: all.filter((s) => s.destBranchId === branchId && (s.status === "TRANSFER_MERKEZINDE" || s.status === "DOGRUDAN_YOLDA")),
     awaitingAssign: all.filter((s) => arrived(s) && !pickup(s)),
     /** Alıcının şubeden teslim almayı seçtiği gönderiler (kuryeye atanmaz) */
     awaitingPickup: all.filter(pickup),
@@ -234,38 +238,59 @@ export async function listCourierShipments(courierId: string): Promise<Shipment[
   return findShipments({ courierId, status: { in: ["DAGITIMDA", "TESLIM_EDILEMEDI", "TESLIM_EDILDI"] } });
 }
 
-/** Takip numarası: KT + YYYYMMDD + 2 haneli sıra (ör. KT2026112903) */
+/** Takip numarası: KT + YYYYMMDD + en az 2 haneli sıra (ör. KT2026112903) */
 async function nextTrackingNo(): Promise<string> {
   const d = new Date();
   const prefix = `KT${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  const last = await prisma.shipment.findFirst({ where: { trackingNo: { startsWith: prefix } }, orderBy: { trackingNo: "desc" }, select: { trackingNo: true } });
-  const seq = last ? Number(last.trackingNo.slice(prefix.length)) + 1 : 1;
+  // Sıra sayı olarak karşılaştırılır: metin sıralamasında "99", "100"den büyük sayılır ve aynı numara tekrar üretilirdi
+  const [{ max }] = await prisma.$queryRaw<{ max: number | null }[]>`
+    SELECT MAX(CAST(SUBSTRING("trackingNo" FROM 11) AS INTEGER)) AS max FROM "Shipment" WHERE "trackingNo" LIKE ${`${prefix}%`}`;
+  const seq = (max ?? 0) + 1;
   return `${prefix}${String(seq).padStart(2, "0")}`;
 }
 
-export async function createShipment(input: Omit<Shipment, "trackingNo" | "status" | "history" | "createdAt" | "estimatedDelivery">): Promise<Shipment> {
+/** Kullanılmak istenen yeşil puan artık hesapta yok (ör. aynı anda başka bir gönderide kullanıldı) */
+export class GreenPointsError extends Error {}
+
+/**
+ * Gönderiyi oluşturur. Yeşil puan kullanılıyorsa puan düşme ve kayıt aynı transaction içinde yapılır:
+ * gönderi oluşturulamazsa puan da düşmez.
+ */
+export async function createShipment(
+  input: Omit<Shipment, "trackingNo" | "status" | "history" | "createdAt" | "estimatedDelivery">,
+  spend?: { userId: string; points: number },
+): Promise<Shipment> {
   const eta = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const { sender: snd, receiver: rcv, pkg } = input;
   // Aynı anda iki gönderi aynı numarayı alırsa (benzersizlik ihlali) yeni numarayla tekrar denenir
   for (let attempt = 0; ; attempt++) {
     const trackingNo = await nextTrackingNo();
     try {
-      const row = await prisma.shipment.create({
-        data: {
-          trackingNo,
-          estimatedDelivery: eta,
-          senderName: snd.name, senderPhone: snd.phone, senderEmail: snd.email ?? null, senderCity: snd.city, senderDistrict: snd.district, senderAddress: snd.address,
-          receiverName: rcv.name, receiverPhone: rcv.phone, receiverEmail: rcv.email?.toLowerCase() ?? null, receiverCity: rcv.city, receiverDistrict: rcv.district,
-          receiverAddress: rcv.address, receiverLat: rcv.lat ?? null, receiverLng: rcv.lng ?? null,
-          packageType: pkg.type, weightKg: pkg.weightKg, desi: pkg.desi, description: pkg.description ?? null,
-          price: input.price,
-          greenDiscount: input.greenDiscount ?? null,
-          customerId: input.customerId ?? null,
-          originBranchId: input.originBranchId,
-          destBranchId: input.destBranchId,
-          history: { create: { status: "OLUSTURULDU", note: "Gönderi oluşturuldu." } },
-        },
-        include: SHIPMENT_INCLUDE,
+      const row = await prisma.$transaction(async (tx) => {
+        if (spend) {
+          const spent = await tx.user.updateMany({
+            where: { id: spend.userId, greenPoints: { gte: spend.points } },
+            data: { greenPoints: { decrement: spend.points } },
+          });
+          if (spent.count === 0) throw new GreenPointsError();
+        }
+        return tx.shipment.create({
+          data: {
+            trackingNo,
+            estimatedDelivery: eta,
+            senderName: snd.name, senderPhone: snd.phone, senderEmail: snd.email ?? null, senderCity: snd.city, senderDistrict: snd.district, senderAddress: snd.address,
+            receiverName: rcv.name, receiverPhone: rcv.phone, receiverEmail: rcv.email?.toLowerCase() ?? null, receiverCity: rcv.city, receiverDistrict: rcv.district,
+            receiverAddress: rcv.address, receiverLat: rcv.lat ?? null, receiverLng: rcv.lng ?? null,
+            packageType: pkg.type, weightKg: pkg.weightKg, desi: pkg.desi, description: pkg.description ?? null,
+            price: input.price,
+            greenDiscount: input.greenDiscount ?? null,
+            customerId: input.customerId ?? null,
+            originBranchId: input.originBranchId,
+            destBranchId: input.destBranchId,
+            history: { create: { status: "OLUSTURULDU", note: "Gönderi oluşturuldu." } },
+          },
+          include: SHIPMENT_INCLUDE,
+        });
       });
       return toShipment(row);
     } catch (e) {
@@ -312,19 +337,90 @@ function statusMailText(no: string, status: ShipmentStatus, name: string, o: { b
   return lines.join("\n\n");
 }
 
-const newCode = () => String(Math.floor(100000 + Math.random() * 900000));
+/* ---------------- Otomatik sevk ---------------- */
 
-/** Kuryeye atama (FR-13): durum Dağıtımda olur, alıcıya 6 haneli doğrulama kodu gönderilir (FR-14). */
-export async function assignCourier(trackingNos: string[], courierId: string) {
+export interface DispatchGroup {
+  dest: Branch;
+  items: { trackingNo: string; receiver: string }[];
+  loadKg: number;
+  plan: DispatchPlan;
+}
+
+/** Şubede sevk bekleyen gönderiler, varış şubesine göre gruplanmış ve güzergâhı hesaplanmış olarak */
+export async function listDispatchGroups(originId: string, destId?: string, tx: Prisma.TransactionClient = prisma): Promise<DispatchGroup[]> {
+  const branches = await branchMap();
+  const origin = branches.get(originId);
+  if (!origin) return [];
+  const hubs = [...branches.values()].filter((b) => b.type === "transfer");
+  const rows = await tx.shipment.findMany({
+    where: { originBranchId: originId, destBranchId: destId, status: "SUBEYE_TESLIM" },
+    select: { trackingNo: true, receiverName: true, weightKg: true, desi: true, destBranchId: true },
+    orderBy: { trackingNo: "asc" },
+  });
+  const byDest = Map.groupBy(rows, (r) => r.destBranchId);
+  return [...byDest]
+    .map(([id, list]) => {
+      const dest = branches.get(id)!;
+      const loadKg = list.reduce((t, r) => t + loadOf(r), 0);
+      return { dest, loadKg, items: list.map((r) => ({ trackingNo: r.trackingNo, receiver: r.receiverName })), plan: planDispatch(origin, dest, hubs, loadKg) };
+    })
+    .sort((a, b) => b.loadKg - a.loadKg);
+}
+
+/** Varış şubesine bekleyen tüm gönderileri sevk eder; güzergâh sevk anındaki yüke göre yeniden hesaplanır */
+export async function dispatchTo(originId: string, destId: string): Promise<{ count: number; plan: DispatchPlan; dest: Branch } | null> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [g] = await listDispatchGroups(originId, destId, tx);
+      if (!g) return null;
+      const { plan, dest } = g;
+      const [status, branchId, note] = (
+        {
+          "ayni-sube": ["VARIS_SUBESINDE", dest.id, "Gönderi zaten varış şubesinde."],
+          dogrudan: ["DOGRUDAN_YOLDA", originId, `Doğrudan araçla ${dest.name} yönüne sevk edildi.`],
+          transfer: ["TRANSFER_MERKEZINDE", plan.hub?.id, `${dest.name} yönüne transfer merkezi üzerinden sevk edildi.`],
+        } as const
+      )[plan.mode];
+      let count = 0;
+      for (const { trackingNo } of g.items) {
+        // Aynı anda iki kez "Sevk et" denirse gönderi yalnızca bir kez işlenir
+        const claimed = await tx.shipment.updateMany({ where: { trackingNo, status: "SUBEYE_TESLIM" }, data: { status } });
+        if (claimed.count === 0) continue;
+        await updateStatus(trackingNo, status, branchId, note, tx);
+        count++;
+      }
+      return count ? { count, plan, dest } : null;
+    },
+    { timeout: 30_000 },
+  );
+}
+
+const newCode = () => String(randomInt(100000, 1000000));
+
+/**
+ * Kuryeye atama (FR-13): durum Dağıtımda olur, alıcıya 6 haneli doğrulama kodu gönderilir (FR-14).
+ * Yalnızca bu şubeye ulaşmış ve şubeden teslim alınmayacak gönderiler atanır; atanan gönderi sayısını döndürür.
+ */
+export async function assignCourier(trackingNos: string[], courierId: string, branchId: string): Promise<number> {
   const courier = await getUser(courierId);
-  await prisma.$transaction(async (tx) => {
-    for (const no of trackingNos) {
-      const s = await tx.shipment.findUnique({ where: { trackingNo: no }, select: { destBranchId: true } });
-      if (!s) continue;
-      await tx.shipment.update({ where: { trackingNo: no }, data: { courierId } });
+  return prisma.$transaction(async (tx) => {
+    let assigned = 0;
+    for (const no of new Set(trackingNos)) {
+      const ok = await tx.shipment.updateMany({
+        where: {
+          trackingNo: no,
+          destBranchId: branchId,
+          status: { in: ["VARIS_SUBESINDE", "TESLIM_EDILEMEDI"] },
+          OR: [{ deliveryPref: null }, { deliveryPref: { option: { not: "SUBEDEN" } } }],
+        },
+        data: { courierId },
+      });
+      if (ok.count === 0) continue;
+      assigned++;
       await tx.deliveryCode.upsert({ where: { trackingNo: no }, create: { trackingNo: no, code: newCode() }, update: { code: newCode(), attempts: 0 } });
-      await updateStatus(no, "DAGITIMDA", s.destBranchId, courier ? `Kurye: ${courier.name}` : undefined, tx);
+      await updateStatus(no, "DAGITIMDA", branchId, courier ? `Kurye: ${courier.name}` : undefined, tx);
     }
+    return assigned;
   });
 }
 
@@ -423,8 +519,15 @@ async function awardGreenPoints(s: Shipment, tx: Prisma.TransactionClient) {
   await tx.shipment.update({ where: { trackingNo: s.trackingNo }, data: { greenAwarded: pts } });
 }
 
-export async function spendGreenPoints(userId: string, points: number) {
-  await prisma.user.updateMany({ where: { id: userId, greenPoints: { gte: points } }, data: { greenPoints: { decrement: points } } });
+/** Son 6 ayın (bu ay dahil) CO₂ tasarrufu, gönderinin oluşturulduğu aya göre */
+function monthlySavings(items: { date: Date; saved: number }[], months = 6): { ay: string; tasarruf: number }[] {
+  const [y, m] = trDay(new Date()).split("-").map(Number);
+  return Array.from({ length: months }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - (months - 1 - i), 1));
+    const key = d.toISOString().slice(0, 7);
+    const total = items.filter((x) => trDay(x.date).startsWith(key)).reduce((t, x) => t + x.saved, 0);
+    return { ay: TR_MONTHS[d.getUTCMonth()], tasarruf: Math.round(total * 10) / 10 };
+  });
 }
 
 /** Yönetici paneli için Yeşil Kargo özeti (sistemdeki gerçek gönderilerden) */
@@ -438,6 +541,7 @@ export async function greenStats() {
     prefCount: all.filter((s) => s.deliveryPref).length,
     ratio: all.length ? green.length / all.length : 0,
     pointsAwarded: all.reduce((t, s) => t + (s.greenAwarded ?? 0), 0),
+    monthly: monthlySavings(green.map((s) => ({ date: new Date(s.createdAt), saved: co2(s, branches).saved }))),
   };
 }
 
@@ -489,9 +593,35 @@ export async function listRecentRatings(limit = 30): Promise<RatingRow[]> {
   }));
 }
 
-/** Demo amaçlı: arayüzde doğrulama kodunu göstermek için (gerçekte yalnızca alıcının e-postasına gider) */
+/**
+ * Demo amaçlı: kodu arayüzde göstermek için. Alıcıya gerçekten e-posta gidiyorsa kod personele/kuryeye gösterilmez;
+ * yalnızca demo adreslerinde ya da e-posta servisi tanımlı değilken döner.
+ */
 export async function demoDeliveryCode(trackingNo: string): Promise<string | undefined> {
-  return (await prisma.deliveryCode.findUnique({ where: { trackingNo } }))?.code;
+  const dc = await prisma.deliveryCode.findUnique({ where: { trackingNo }, include: { shipment: { select: { receiverEmail: true } } } });
+  return dc && !canMail(dc.shipment.receiverEmail) ? dc.code : undefined;
+}
+
+/* ---------------- İletişim mesajları ---------------- */
+
+const CONTACT_HOURLY_LIMIT = 5;
+
+/** İletişim formundaki mesajı kaydeder; aynı e-postadan saatte en fazla 5 mesaj kabul edilir */
+export async function addContactMessage(m: Omit<ContactMessage, "id" | "createdAt" | "handled">): Promise<boolean> {
+  const recent = await prisma.contactMessage.count({ where: { email: m.email, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
+  if (recent >= CONTACT_HOURLY_LIMIT) return false;
+  await prisma.contactMessage.create({ data: { ...m, trackingNo: m.trackingNo ?? null } });
+  return true;
+}
+
+/** Yönetici paneli: önce yanıtlanmamış, sonra en yeni mesajlar */
+export async function listContactMessages(limit = 100): Promise<ContactMessage[]> {
+  const rows = await prisma.contactMessage.findMany({ orderBy: [{ handled: "asc" }, { createdAt: "desc" }], take: limit });
+  return rows.map((r) => ({ ...r, trackingNo: opt(r.trackingNo), createdAt: r.createdAt.toISOString() }));
+}
+
+export async function setContactHandled(id: string, handled: boolean) {
+  await prisma.contactMessage.updateMany({ where: { id }, data: { handled } });
 }
 
 /* ---------------- Bildirim (FR-17) ---------------- */
@@ -501,7 +631,7 @@ export interface SentMail {
   to: string;
   subject: string;
   date: string;
-  /** gonderildi: e-posta gitti · sirada: gönderilecek · hata: gönderilemedi · kayit: e-posta servisi kapalı, yalnızca kayıt */
+  /** gonderildi: e-posta gitti · sirada: gönderilecek · hata: gönderilemedi · kayit: servis kapalı ya da demo adresi, yalnızca kayıt */
   state: "gonderildi" | "sirada" | "hata" | "kayit";
 }
 
@@ -520,8 +650,8 @@ export async function listOutbox(branchId: string): Promise<SentMail[]> {
     subject: n.subject,
     date: n.date.toISOString(),
     state: n.error
-      ? n.error.startsWith(NO_MAIL_SERVICE) ? "kayit" : "hata"
-      : n.sentAt ? "gonderildi" : mailEnabled() ? "sirada" : "kayit",
+      ? isRecordOnly(n.error) ? "kayit" : "hata"
+      : n.sentAt ? "gonderildi" : canMail(n.to) ? "sirada" : "kayit",
   }));
 }
 

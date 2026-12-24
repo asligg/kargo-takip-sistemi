@@ -27,7 +27,7 @@ export const PREF_DESC: Record<DeliveryOption, string> = {
 };
 
 /** Tercih yalnızca kargo dağıtıma çıkmadan önce değiştirilebilir */
-const EDITABLE: ShipmentStatus[] = ["OLUSTURULDU", "SUBEYE_TESLIM", "TRANSFER_MERKEZINDE", "VARIS_SUBESINDE", "TESLIM_EDILEMEDI"];
+const EDITABLE: ShipmentStatus[] = ["OLUSTURULDU", "SUBEYE_TESLIM", "TRANSFER_MERKEZINDE", "DOGRUDAN_YOLDA", "VARIS_SUBESINDE", "TESLIM_EDILEMEDI"];
 export const canEditPref = (s: Shipment) => EDITABLE.includes(s.status);
 
 /** Telefon numarasının son 4 hanesi (alıcı doğrulaması için) */

@@ -4,6 +4,7 @@ export type ShipmentStatus =
   | "OLUSTURULDU"
   | "SUBEYE_TESLIM"
   | "TRANSFER_MERKEZINDE"
+  | "DOGRUDAN_YOLDA"
   | "VARIS_SUBESINDE"
   | "DAGITIMDA"
   | "TESLIM_EDILDI"
@@ -110,6 +111,18 @@ export interface Address {
   id: string;
   title: string;
   party: Party;
+}
+
+/** İletişim formundan gelen mesaj */
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  topic: string;
+  trackingNo?: string;
+  message: string;
+  createdAt: string;
+  handled: boolean;
 }
 
 export interface TariffRow {

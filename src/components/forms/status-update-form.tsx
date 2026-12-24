@@ -6,18 +6,16 @@ import type { FormState } from "@/app/actions/auth";
 import { updateStatusAction } from "@/app/actions/shipments";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { Field, Input, Select } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 import { STATUS_LABEL } from "@/lib/status";
 import type { ShipmentStatus } from "@/lib/types";
 
 export function StatusUpdateForm({
   trackingNo,
   options,
-  transfers,
 }: {
   trackingNo: string;
   options: ShipmentStatus[];
-  transfers: { id: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateStatusAction, {});
   const [picked, setPicked] = useState<ShipmentStatus | "">("");
@@ -28,7 +26,7 @@ export function StatusUpdateForm({
   const success = state.values?.ok && (
     <Alert tone="success">
       <span className="flex items-center gap-2 font-medium">
-        <CheckCircle2 size={18} aria-hidden /> Durum güncellendi. Alıcıya e-posta bildirimi gönderildi.
+        <CheckCircle2 size={18} aria-hidden /> Durum güncellendi. Alıcı e-postayla bilgilendirilir.
       </span>
     </Alert>
   );
@@ -37,7 +35,7 @@ export function StatusUpdateForm({
     return (
       <div className="space-y-3">
         {success}
-        <Alert tone="info">Bu gönderi için şube tarafından yapılabilecek başka bir durum güncellemesi yok.</Alert>
+        <Alert tone="info">Bu gönderi için şu an şubenizin yapabileceği bir durum güncellemesi yok.</Alert>
       </div>
     );
   }
@@ -61,17 +59,6 @@ export function StatusUpdateForm({
           ))}
         </div>
       </fieldset>
-      {status === "TRANSFER_MERKEZINDE" && (
-        <Field label="Transfer merkezi" htmlFor="transferId" required>
-          <Select id="transferId" name="transferId">
-            {transfers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      )}
       <Field label="Not (isteğe bağlı)" htmlFor="note">
         <Input id="note" name="note" maxLength={120} placeholder="ör. Paket hasarsız teslim alındı" />
       </Field>

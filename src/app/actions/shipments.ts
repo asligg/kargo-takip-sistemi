@@ -9,20 +9,21 @@ import {
   assignCourier,
   completeDelivery,
   createShipment,
+  dispatchTo,
   failDelivery,
   getBranch,
   getShipment,
   getTariff,
   getUser,
+  GreenPointsError,
   isPickupReady,
   rateShipment,
   setDeliveryPref,
-  spendGreenPoints,
   updateStatus,
 } from "@/lib/data";
 import { calcPrice } from "@/lib/price";
-import { BRANCH_NEXT } from "@/lib/status";
-import type { DeliveryOption, Party, ShipmentStatus } from "@/lib/types";
+import { BRANCH_NEXT, canBranchUpdate } from "@/lib/status";
+import type { DeliveryOption, Party, Shipment, ShipmentStatus } from "@/lib/types";
 import type { FormState } from "./auth";
 
 const PHONE_RE = /^0?5\d{2}\s?\d{3}\s?\d{2}\s?\d{2}$/;
@@ -72,24 +73,35 @@ export async function createShipmentAction(_prev: FormState, f: FormData): Promi
   let price = calcPrice(weightKg, desi, sameCity, await getTariff()).total;
   // Yeşil Kargo: müşteri biriken puanını indirim olarak kullanabilir
   let greenDiscount: number | undefined;
+  let spend: { userId: string; points: number } | undefined;
   if (by === "musteri" && f.get("useGreenPoints") === "on") {
     const d = maxDiscount(user.greenPoints ?? 0, price);
     if (d.tl > 0) {
-      await spendGreenPoints(user.id, d.points);
+      spend = { userId: user.id, points: d.points };
       greenDiscount = d.tl;
       price -= d.tl;
     }
   }
-  const s = await createShipment({
+  const input = {
     greenDiscount,
     customerId: by === "musteri" ? user.id : undefined,
     sender,
     receiver,
-    pkg: { weightKg, desi, type: f.get("type") === "dosya" ? "dosya" : "koli", description: String(f.get("description") ?? "") || undefined },
+    pkg: { weightKg, desi, type: f.get("type") === "dosya" ? ("dosya" as const) : ("koli" as const), description: String(f.get("description") ?? "") || undefined },
     price,
     originBranchId,
     destBranchId,
-  });
+  };
+  let s: Shipment;
+  try {
+    s = await createShipment(input, spend);
+  } catch (e) {
+    if (!(e instanceof GreenPointsError)) throw e;
+    return {
+      error: "Yeşil puanınız bu indirim için artık yeterli değil. Sayfayı yenileyip tekrar deneyin.",
+      values: Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)])),
+    };
+  }
   // Şubede oluşturulan gönderi doğrudan şubeye teslim alınmış sayılır
   if (by === "sube") await updateStatus(s.trackingNo, "SUBEYE_TESLIM", originBranchId, "Gönderi şubede kabul edildi.");
 
@@ -104,26 +116,38 @@ export async function updateStatusAction(_prev: FormState, f: FormData): Promise
   const status = String(f.get("status")) as ShipmentStatus;
   const s = await getShipment(no);
   if (!s) return { error: "Gönderi bulunamadı." };
+  if (!canBranchUpdate(s, user.branchId)) return { error: "Bu gönderinin durumunu şu an yalnızca işlem sırasındaki şube güncelleyebilir." };
   if (!BRANCH_NEXT[s.status]?.includes(status)) return { error: "Bu gönderi için seçilen durum geçişine izin verilmiyor." };
 
   let branchId = user.branchId;
-  if (status === "TRANSFER_MERKEZINDE") branchId = String(f.get("transferId") || "") || undefined;
   if (status === "VARIS_SUBESINDE") branchId = s.destBranchId;
   await updateStatus(no, status, branchId, String(f.get("note") ?? "") || undefined);
   revalidatePath("/", "layout");
   return { values: { ok: "1", trackingNo: no } };
 }
 
+/** Otomatik sevk: güzergâhı istemci değil sunucu belirler; formdan yalnızca varış şubesi alınır */
+export async function dispatchAction(_prev: FormState, f: FormData): Promise<FormState> {
+  const user = await requireRole("sube");
+  const r = await dispatchTo(user.branchId!, String(f.get("destBranchId") ?? ""));
+  revalidatePath("/", "layout");
+  if (!r) return { error: "Bu şubeye sevk bekleyen gönderi kalmamış. Liste yenilendi." };
+  const how = { "ayni-sube": "varış şubesinde olarak işaretlendi", dogrudan: "doğrudan araçla sevk edildi", transfer: `${r.plan.hub?.name} üzerinden sevk edildi` }[r.plan.mode];
+  return { values: { ok: `${r.dest.name}: ${r.count} gönderi ${how}.` } };
+}
+
 /** Kuryeye atama (FR-13, FR-14) */
 export async function assignCourierAction(_prev: FormState, f: FormData): Promise<FormState> {
-  await requireRole("sube");
+  const user = await requireRole("sube");
   const courierId = String(f.get("courierId") ?? "");
   const nos = f.getAll("trackingNo").map(String);
-  if ((await getUser(courierId))?.role !== "kurye") return { error: "Lütfen bir kurye seçin." };
+  const courier = await getUser(courierId);
+  if (courier?.role !== "kurye" || !courier.active || courier.branchId !== user.branchId) return { error: "Lütfen şubenizden bir kurye seçin." };
   if (nos.length === 0) return { error: "En az bir gönderi seçin." };
-  await assignCourier(nos, courierId);
+  const assigned = await assignCourier(nos, courierId, courier.branchId!);
   revalidatePath("/", "layout");
-  return { values: { ok: String(nos.length) } };
+  if (assigned === 0) return { error: "Seçilen gönderiler şu an kuryeye atanamaz. Liste yenilendi, tekrar seçin." };
+  return { values: { ok: String(assigned) } };
 }
 
 /** Doğrulama kodlu teslimat (FR-15) */
@@ -191,7 +215,9 @@ export async function failDeliveryAction(_prev: FormState, f: FormData): Promise
   const no = String(f.get("trackingNo"));
   const reason = String(f.get("reason") ?? "");
   const detail = String(f.get("detail") ?? "").trim();
-  if ((await getShipment(no))?.courierId !== user.id) return { error: "Bu gönderi size atanmamış." };
+  const s = await getShipment(no);
+  if (s?.courierId !== user.id) return { error: "Bu gönderi size atanmamış." };
+  if (s.status !== "DAGITIMDA") return { error: "Gönderi dağıtımda değil." };
   if (!reason) return { fieldErrors: { reason: "Bir neden seçin." } };
   if (reason === "Diğer" && detail.length < 5) return { fieldErrors: { detail: "Lütfen açıklama yazın." } };
   await failDelivery(no, detail ? `${reason}: ${detail}` : reason);

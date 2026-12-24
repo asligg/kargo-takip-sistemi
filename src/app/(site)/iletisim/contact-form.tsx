@@ -1,59 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState } from "react";
+import type { FormState } from "@/app/actions/auth";
+import { sendContactAction } from "@/app/actions/contact";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-
-type Errors = Partial<Record<"name" | "email" | "message", string>>;
+import { CONTACT_TOPICS, MAX_CONTACT_MESSAGE } from "@/lib/contact";
 
 export function ContactForm() {
-  const [errors, setErrors] = useState<Errors>({});
-  const [sent, setSent] = useState(false);
-
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const next: Errors = {};
-    if (!String(f.get("name")).trim()) next.name = "Ad soyad zorunludur.";
-    if (!/^\S+@\S+\.\S+$/.test(String(f.get("email")))) next.email = "Geçerli bir e-posta adresi girin.";
-    if (String(f.get("message")).trim().length < 10) next.message = "Mesajınız en az 10 karakter olmalıdır.";
-    setErrors(next);
-    if (Object.keys(next).length === 0) {
-      setSent(true);
-      e.currentTarget.reset();
-    }
-  }
+  const [state, action, pending] = useActionState<FormState, FormData>(sendContactAction, {});
+  const fe = state.fieldErrors ?? {};
+  const v = state.values ?? {};
 
   return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
-      {sent && (
+    <form action={action} noValidate className="grid gap-4 sm:grid-cols-2">
+      {v.ok && (
         <div className="sm:col-span-2">
           <Alert tone="success">Mesajınız alındı. En kısa sürede size dönüş yapacağız.</Alert>
         </div>
       )}
-      <Field label="Ad Soyad" htmlFor="name" error={errors.name} required>
-        <Input id="name" name="name" autoComplete="name" aria-invalid={!!errors.name} />
+      {state.error && (
+        <div className="sm:col-span-2">
+          <Alert tone="error">{state.error}</Alert>
+        </div>
+      )}
+      <Field label="Ad Soyad" htmlFor="name" error={fe.name} required>
+        <Input id="name" name="name" autoComplete="name" maxLength={100} defaultValue={v.name} aria-invalid={!!fe.name} />
       </Field>
-      <Field label="E-posta" htmlFor="email" error={errors.email} required>
-        <Input id="email" name="email" type="email" autoComplete="email" aria-invalid={!!errors.email} />
+      <Field label="E-posta" htmlFor="email" error={fe.email} required>
+        <Input id="email" name="email" type="email" autoComplete="email" defaultValue={v.email} aria-invalid={!!fe.email} />
       </Field>
-      <Field label="Konu" htmlFor="topic" className="sm:col-span-2">
-        <Select id="topic" name="topic">
-          <option>Gönderi hakkında bilgi</option>
-          <option>Şikâyet</option>
-          <option>Öneri</option>
-          <option>Kurumsal müşteri</option>
+      <Field label="Konu" htmlFor="topic" error={fe.topic} className="sm:col-span-2">
+        <Select key={v.topic} id="topic" name="topic" defaultValue={v.topic ?? CONTACT_TOPICS[0]}>
+          {CONTACT_TOPICS.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
         </Select>
       </Field>
-      <Field label="Takip numarası (varsa)" htmlFor="trackingNo" className="sm:col-span-2">
-        <Input id="trackingNo" name="trackingNo" placeholder="KT2026110301" />
+      <Field label="Takip numarası (varsa)" htmlFor="trackingNo" error={fe.trackingNo} className="sm:col-span-2">
+        <Input id="trackingNo" name="trackingNo" placeholder="KT2026110301" defaultValue={v.trackingNo} aria-invalid={!!fe.trackingNo} />
       </Field>
-      <Field label="Mesajınız" htmlFor="message" error={errors.message} required className="sm:col-span-2">
-        <Textarea id="message" name="message" rows={5} aria-invalid={!!errors.message} />
+      <Field label="Mesajınız" htmlFor="message" error={fe.message} required className="sm:col-span-2">
+        <Textarea id="message" name="message" rows={5} maxLength={MAX_CONTACT_MESSAGE} defaultValue={v.message} aria-invalid={!!fe.message} />
       </Field>
       <div className="sm:col-span-2">
-        <Button type="submit">Gönder</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Gönderiliyor…" : "Gönder"}</Button>
       </div>
     </form>
   );

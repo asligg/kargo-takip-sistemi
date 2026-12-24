@@ -1,19 +1,20 @@
 import { Building2, Leaf, Package, Sprout, Star, Truck } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { GreenChart, StatusPie, WeeklyChart } from "@/components/charts";
 import { Card, CardBody, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth";
 import { courierPerformance, greenStats, listBranches, listShipments, statusCounts, weeklyStats } from "@/lib/data";
 import { formatKg } from "@/lib/green";
-import { GREEN_MONTHLY } from "@/lib/mock-data";
-import { STATUS_LABEL } from "@/lib/status";
+import { STATUS_COLOR, STATUS_LABEL } from "@/lib/status";
 import type { ShipmentStatus } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 /** Yönetici özet ekranı (FR-21) */
-export default async function AdminDashboard() {
+export default async function AdminDashboard({ searchParams }: PageProps<"/yonetici">) {
   await requireRole("yonetici");
+  const days = (await searchParams).gun === "30" ? 30 : 7;
   const shipments = await listShipments();
   const counts = await statusCounts();
   const branchCount = (await listBranches()).length;
@@ -21,10 +22,10 @@ export default async function AdminDashboard() {
   const rated = shipments.filter((s) => s.rating);
   const avg = rated.length ? (rated.reduce((t, s) => t + s.rating!.delivery, 0) / rated.length).toFixed(1) : "—";
   const green = await greenStats();
-  const weekly = await weeklyStats();
-  // Son ayın değeri: geçmiş toplam (örnek veri) + sistemdeki gönderilerden hesaplanan gerçek tasarruf
-  const monthly = GREEN_MONTHLY.map((m, i) => (i === GREEN_MONTHLY.length - 1 ? { ...m, tasarruf: Math.round(m.tasarruf + green.saved) } : m));
-  const pie = (Object.keys(counts) as ShipmentStatus[]).map((k) => ({ name: STATUS_LABEL[k], value: counts[k] }));
+  const activity = await weeklyStats(days);
+  const hasActivity = activity.some((d) => d.olusturulan || d.teslim);
+  const monthly = green.monthly;
+  const pie = (Object.keys(STATUS_LABEL) as ShipmentStatus[]).filter((k) => counts[k]).map((k) => ({ name: STATUS_LABEL[k], value: counts[k], color: STATUS_COLOR[k] }));
 
   return (
     <>
@@ -37,9 +38,31 @@ export default async function AdminDashboard() {
       </div>
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card>
-          <CardHeader title="Son 7 gün" description="Oluşturulan ve teslim edilen gönderi sayıları" />
+          <CardHeader
+            title={`Son ${days} gün`}
+            description="Oluşturulan ve teslim edilen gönderi sayıları"
+            action={
+              <nav aria-label="Grafik dönemi" className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+                {[7, 30].map((d) => (
+                  <Link
+                    key={d}
+                    href={d === 7 ? "/yonetici" : "/yonetici?gun=30"}
+                    scroll={false}
+                    aria-current={d === days ? "page" : undefined}
+                    className={`rounded-md px-3 py-1 font-medium ${d === days ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                  >
+                    {d} gün
+                  </Link>
+                ))}
+              </nav>
+            }
+          />
           <CardBody>
-            <WeeklyChart data={weekly} />
+            {hasActivity ? (
+              <WeeklyChart data={activity} />
+            ) : (
+              <p className="flex h-72 items-center justify-center text-sm text-slate-500">Son {days} günde oluşturulan veya teslim edilen gönderi yok.</p>
+            )}
           </CardBody>
         </Card>
         <Card>

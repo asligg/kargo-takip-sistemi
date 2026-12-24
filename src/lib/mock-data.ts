@@ -575,13 +575,3 @@ export const DELIVERY_CODES: Record<string, string> = {
   KT2026110392: "390476",
   KT2026110393: "174582",
 };
-
-/** Yeşil Kargo: aylık tahmini CO₂ tasarrufu (kg); son ay sistemdeki gönderilerle birlikte hesaplanır */
-export const GREEN_MONTHLY = [
-  { ay: "Haz", tasarruf: 412 },
-  { ay: "Tem", tasarruf: 468 },
-  { ay: "Ağu", tasarruf: 455 },
-  { ay: "Eyl", tasarruf: 531 },
-  { ay: "Eki", tasarruf: 604 },
-  { ay: "Kas", tasarruf: 118 },
-];

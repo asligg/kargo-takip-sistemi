@@ -26,4 +26,5 @@ export function normalizeTrackingNo(v: string): string {
   return v.replace(/\s+/g, "").toUpperCase();
 }
 
-export const TRACKING_RE = /^KT\d{10}$/;
+/** KT + YYYYMMDD + en az 2 haneli günlük sıra (yoğun günlerde 3–4 hane olabilir) */
+export const TRACKING_RE = /^KT\d{10,12}$/;

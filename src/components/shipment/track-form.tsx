@@ -15,7 +15,7 @@ export function TrackForm({ size = "lg", defaultValue = "" }: { size?: "md" | "l
     e.preventDefault();
     const no = normalizeTrackingNo(value);
     if (!no) return setError("Lütfen takip numaranızı girin.");
-    if (!TRACKING_RE.test(no)) return setError("Takip numarası 'KT' ile başlayan 12 karakterden oluşmalıdır (ör. KT2026110301).");
+    if (!TRACKING_RE.test(no)) return setError("Takip numarası 'KT' ile başlamalı ve ardından en az 10 rakam gelmelidir (ör. KT2026110301).");
     setError("");
     router.push(`/takip/${no}`);
   }

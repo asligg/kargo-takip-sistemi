@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Şube Paneli" };
 export default async function BranchHome() {
   const user = await requireRole("sube");
   const branch = (await getBranch(user.branchId!))!;
-  const { here, awaitingAssign, awaitingPickup, outForDelivery } = await listBranchShipments(branch.id);
+  const { here, awaitingAssign, awaitingPickup, outForDelivery, incoming } = await listBranchShipments(branch.id);
   const mails = (await listOutbox(branch.id)).slice(0, 5);
 
   return (
@@ -36,8 +36,20 @@ export default async function BranchHome() {
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <section aria-labelledby="h-here">
-            <h2 id="h-here" className="mb-3 font-semibold text-slate-900">Şubedeki gönderiler</h2>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="h-here" className="font-semibold text-slate-900">Şubedeki gönderiler</h2>
+              {here.some((s) => s.status === "SUBEYE_TESLIM") && (
+                <LinkButton href="/sube/sevk" variant="outline" size="sm">
+                  Sevk et
+                </LinkButton>
+              )}
+            </div>
             <ShipmentList items={here} hrefOf={(s) => `/sube/gonderi/${s.trackingNo}`} emptyTitle="Şubede bekleyen gönderi yok" />
+          </section>
+          <section aria-labelledby="h-incoming">
+            <h2 id="h-incoming" className="mb-1 font-semibold text-slate-900">Şubeye doğru yolda</h2>
+            <p className="mb-3 text-sm text-slate-500">Kargo ulaştığında gönderiyi açıp &quot;Varış Şubesinde&quot; olarak kaydedin.</p>
+            <ShipmentList items={incoming} hrefOf={(s) => `/sube/gonderi/${s.trackingNo}`} emptyTitle="Yolda gönderi yok" />
           </section>
           <section aria-labelledby="h-assign">
             <div className="mb-3 flex items-center justify-between">
@@ -79,7 +91,7 @@ export default async function BranchHome() {
                         ) : m.state === "hata" ? (
                           <span className="font-medium text-rose-700">gönderilemedi</span>
                         ) : (
-                          <span>kayıt (e-posta servisi kapalı)</span>
+                          <span>yalnızca kayıt (servis kapalı veya demo adresi)</span>
                         )}
                       </p>
                     </div>

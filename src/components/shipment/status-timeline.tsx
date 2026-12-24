@@ -8,9 +8,12 @@ import type { Shipment } from "@/lib/types";
 export function ProgressSteps({ shipment }: { shipment: Shipment }) {
   const current = flowIndex(shipment.status);
   const failed = shipment.status === "TESLIM_EDILEMEDI" || shipment.status === "IADE";
+  // Doğrudan sevk edilen gönderilerde transfer adımının yerini "Varış Şubesine Yolda" alır
+  const direct = shipment.history.some((e) => e.status === "DOGRUDAN_YOLDA");
+  const flow = MAIN_FLOW.map((s) => (direct && s === "TRANSFER_MERKEZINDE" ? "DOGRUDAN_YOLDA" : s));
   return (
     <ol className="grid grid-cols-3 gap-y-4 sm:grid-cols-6" aria-label="Gönderi ilerlemesi">
-      {MAIN_FLOW.map((s, i) => {
+      {flow.map((s, i) => {
         const done = i < current || (i === current && !failed);
         const isFailHere = failed && i === current;
         return (

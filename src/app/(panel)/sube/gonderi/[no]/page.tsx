@@ -1,4 +1,4 @@
-import { ArrowLeft, ScanLine } from "lucide-react";
+import { ArrowLeft, Route, ScanLine } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DeliverForm } from "@/components/forms/delivery-forms";
@@ -9,8 +9,8 @@ import { labelData, ShipmentHistory, ShipmentInfo } from "@/components/shipment/
 import { LinkButton } from "@/components/ui/button";
 import { Alert, Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui/card";
 import { requireRole } from "@/lib/auth";
-import { demoDeliveryCode, getShipment, isPickupReady, listBranches } from "@/lib/data";
-import { BRANCH_NEXT } from "@/lib/status";
+import { demoDeliveryCode, getShipment, isPickupReady } from "@/lib/data";
+import { BRANCH_NEXT, canBranchUpdate } from "@/lib/status";
 
 export const metadata: Metadata = { title: "Gönderi İşlemleri" };
 
@@ -34,9 +34,6 @@ export default async function BranchShipmentPage({ params, searchParams }: PageP
     );
   }
 
-  const transfers = (await listBranches())
-    .filter((b) => b.type === "transfer")
-    .map((b) => ({ id: b.id, name: b.name }));
   const [demoCode, label] = await Promise.all([demoDeliveryCode(s.trackingNo), labelData(s)]);
 
   return (
@@ -77,10 +74,20 @@ export default async function BranchShipmentPage({ params, searchParams }: PageP
               </CardBody>
             </Card>
           )}
+          {s.status === "SUBEYE_TESLIM" && s.originBranchId === user.branchId && (
+            <Card className="border-brand-200">
+              <CardHeader title="Sevk bekliyor" description="Güzergâhı sistem belirler: aynı yere giden kargolar birlikte, en az CO₂ üreten yoldan gönderilir." />
+              <CardBody>
+                <LinkButton href="/sube/sevk">
+                  <Route size={16} aria-hidden /> Sevk sayfasına git
+                </LinkButton>
+              </CardBody>
+            </Card>
+          )}
           <Card>
             <CardHeader title="Durum güncelle" description="Güncelleme sonrası alıcıya otomatik e-posta gönderilir." />
             <CardBody>
-              <StatusUpdateForm trackingNo={s.trackingNo} options={BRANCH_NEXT[s.status] ?? []} transfers={transfers} />
+              <StatusUpdateForm trackingNo={s.trackingNo} options={canBranchUpdate(s, user.branchId) ? (BRANCH_NEXT[s.status] ?? []) : []} />
             </CardBody>
           </Card>
           <Card>

@@ -30,6 +30,10 @@ Alıcı acil olmayan kargosu için mahallesine haftada bir yapılan toplu dağı
 Şubeden teslim (+15) ve yeşil gün (+10) tercihleri teslimatta yeşil puan kazandırır; puanlar gönderi oluştururken
 indirim olarak kullanılır (10 puan = 1 TL, en fazla ücretin %20'si). Yönetici panelinde aylık CO₂ tasarrufu grafiği yer alır.
 
+**Otomatik sevk:** Şubedeki kargolar varış şubesine göre gruplanır ve güzergâhı sistem seçer. Yük azsa kargolar, yolu en az uzatan
+transfer merkezine giden kamyonlara eklenir; aynı yere yeterince yük birikince doğrudan araç daha az CO₂ ürettiği için o seçilir.
+Aynı şehirdeki şubeler arasında kargo doğrudan gider. Personel yalnızca "Sevk et" düğmesine basar (`src/lib/dispatch.ts`).
+
 **Kurye rota optimizasyonu:** Kurye panelinde dağıtımdaki gönderiler en kısa durak sırasına göre dizilir
 (kuş uçuşu mesafeyle en yakın komşu + 2-opt sezgiseli). Haritada numaralı duraklar, optimize rota ile atanma sırası
 arasındaki km ve CO₂ farkı gösterilir. "Navigasyonu başlat" düğmesi durakları sırasıyla Google Haritalar'a aktarır
@@ -43,8 +47,10 @@ Yaşlı ve görme güçlüğü olan kullanıcılar düşünülerek tasarlanmış
 Gönderi durum akışı:
 
 ```
-Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Varış Şubesinde → Dağıtımda → Teslim Edildi
+Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde* → Varış Şubesinde → Dağıtımda → Teslim Edildi
                                                                                           ↘ Teslim Edilemedi
+
+* Doğrudan sevkte bu adımın yerini "Varış Şubesine Yolda" alır.
 ```
 
 ## Kullanıcı giriş doğrulama
@@ -64,7 +70,7 @@ Gönderi Oluşturuldu → Şubeye Teslim Edildi → Transfer Merkezinde → Var�
 ## E-posta bildirimleri
 
 E-postalar **giden kutusu** yaklaşımıyla gönderilir: gönderi işlemiyle aynı veritabanı işleminde `Notification` tablosuna yazılır,
-yanıt kullanıcıya döndükten sonra (`after`) **Resend** ile gönderilir. E-posta servisi yavaşlasa da kargo işlemi etkilenmez.
+yanıt kullanıcıya döndükten sonra (`after`) **SMTP (Gmail)** veya **Resend** ile gönderilir. E-posta servisi yavaşlasa da kargo işlemi etkilenmez.
 
 | Olay | Alıcıya giden e-posta |
 |---|---|
@@ -75,7 +81,9 @@ yanıt kullanıcıya döndükten sonra (`after`) **Resend** ile gönderilir. E-p
 | Teslimat tercihi | Kaydedilen tercih; "şubeden alacağım" seçildiyse doğrulama kodu |
 | Şifremi unuttum | Parola sıfırlama bağlantısı (içeriği kayda yazılmaz) |
 
-`RESEND_API_KEY` tanımlı değilse e-postalar yalnızca kayda yazılır; şube panelindeki "Son gönderilen bildirimler" alanında
+`SMTP_USER` ve `SMTP_PASS` (Gmail adresi ve [uygulama parolası](https://myaccount.google.com/apppasswords)) tanımlıysa e-postalar SMTP ile,
+değilse `RESEND_API_KEY` ile Resend üzerinden gönderilir. `@demo.com` adreslerine gerçek e-posta gönderilmez; kod ekranda gösterilir.
+Hiçbiri tanımlı değilse e-postalar yalnızca kayda yazılır; şube panelindeki "Son gönderilen bildirimler" alanında
 her e-postanın durumu (gönderildi / sırada / gönderilemedi / kayıt) görünür. Alan adı doğrulanmadan Resend yalnızca
 hesabı açan kişinin kendi adresine gönderim yapar.
 
@@ -100,7 +108,7 @@ hesabı açan kişinin kendi adresine gönderim yapar.
 - **Recharts** — yönetici paneli grafikleri
 - **PostgreSQL + Prisma ORM** — veritabanı, şema ve migration'lar (`prisma/schema.prisma`)
 - **bcryptjs** — parola özetleme
-- **Resend** — e-posta gönderimi (API anahtarı isteğe bağlı)
+- **Nodemailer (SMTP/Gmail)** veya **Resend** — e-posta gönderimi (isteğe bağlı)
 
 ## Proje durumu
 
@@ -118,7 +126,7 @@ kendiliğinden yeniden yayınlanır. Derleme adımı (`npm run build`) sırasıy
 3. `next build`
 
 Vercel ortam değişkenleri: `DATABASE_URL` (veritabanı entegrasyonu ekler), `SESSION_SECRET` (zorunlu),
-isteğe bağlı `APP_URL`, `RESEND_API_KEY`, `MAIL_FROM`.
+isteğe bağlı `APP_URL`, `SMTP_USER`, `SMTP_PASS`, `RESEND_API_KEY`, `MAIL_FROM`.
 
 ## Kurulum
 
@@ -128,7 +136,7 @@ Gereksinimler: Node.js 20.9 veya üzeri, PostgreSQL 15 veya üzeri
 git clone https://github.com/asligg/kargo-takip-sistemi.git
 cd kargo-takip-sistemi
 npm install
-cp .env.example .env.local   # DATABASE_URL, SESSION_SECRET (ve isteğe bağlı RESEND_API_KEY) değerlerini düzenleyin
+cp .env.example .env.local   # DATABASE_URL, SESSION_SECRET (ve isteğe bağlı SMTP_USER, SMTP_PASS) değerlerini düzenleyin
 npm run db:migrate           # veritabanını ve tabloları oluşturur
 npm run db:seed              # örnek verileri yükler
 npm run dev
@@ -176,14 +184,14 @@ kuryeler `kurye15@demo.com` … `kurye44@demo.com`, müşteriler `deniz@demo.com
 - `KT2026110345` → komşuya bırakılabilir notu (`kurye2@demo.com` ekranında)
 - `musteri@demo.com` 120, `kerem@demo.com` 35 yeşil puanla başlar
 
-Kurye ekranında teslimat denemesi için demo doğrulama kodu ekranda gösterilir
+Alıcısı demo hesap olan gönderilerde doğrulama kodu kurye ekranında gösterilir
 (ör. `KT2026110301` için `482913`). Gerçek sistemde kod yalnızca alıcının e-postasına gönderilir.
 
 ## Klasör yapısı
 
 ```
 prisma/
-  schema.prisma        # veritabanı şeması (11 tablo)
+  schema.prisma        # veritabanı şeması (12 tablo)
   migrations/          # şema değişiklik geçmişi
   seed.ts              # örnek veri yükleme
   seed-extra.ts        # ek örnek veri üretimi (şube, kurye, gönderi)
@@ -204,7 +212,7 @@ src/
     forms/             # gönderi, durum güncelleme, teslimat, yönetim formları
   lib/
     data.ts            # veri erişim katmanı (Prisma sorguları)
-    mail.ts            # e-posta gönderimi (Resend, giden kutusu)
+    mail.ts            # e-posta gönderimi (SMTP/Resend, giden kutusu)
     password-reset.ts  # parola sıfırlama ve değiştirme
     db.ts              # PostgreSQL bağlantısı
     auth.ts            # oturum ve rol kontrolü

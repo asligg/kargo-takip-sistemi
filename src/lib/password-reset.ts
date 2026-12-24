@@ -11,7 +11,7 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "./db";
-import { appUrl, mailEnabled, sendSensitiveMail } from "./mail";
+import { appUrl, canMail, sendSensitiveMail } from "./mail";
 
 const TOKEN_MINUTES = 30;
 const MAX_REQUESTS = 3;
@@ -46,8 +46,8 @@ export async function requestPasswordReset(email: string): Promise<{ devLink?: s
   ].join("\n\n");
   await sendSensitiveMail(user.email, "Parola sıfırlama bağlantınız", text);
 
-  // E-posta servisi tanımlı değilken yalnızca geliştirme ortamında bağlantı ekranda gösterilir (demo kodu gibi)
-  if (!mailEnabled() && process.env.NODE_ENV !== "production") return { devLink: link };
+  // E-posta gönderilemeyen adreslerde (servis tanımlı değil ya da demo hesabı) yalnızca geliştirme ortamında bağlantı ekranda gösterilir (demo kodu gibi)
+  if (!canMail(user.email) && process.env.NODE_ENV !== "production") return { devLink: link };
   return {};
 }
 

@@ -8,8 +8,8 @@
  */
 import type { Branch, DeliveryOption } from "./types";
 
-const LINEHAUL_KG_PER_TKM = 0.11;
-const ROAD_FACTOR = 1.25; // kuş uçuşu mesafeden karayolu mesafesine
+export const LINEHAUL_KG_PER_TKM = 0.11;
+export const ROAD_FACTOR = 1.25; // kuş uçuşu mesafeden karayolu mesafesine
 export const LAST_MILE_KG = 0.55;
 
 /** Teslimat tercihine göre son kilometrede tasarruf edilen pay */

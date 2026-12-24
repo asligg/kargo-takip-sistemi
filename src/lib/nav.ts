@@ -32,6 +32,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
   sube: [
     { href: "/sube", label: "Şube Paneli", icon: "home" },
     { href: "/sube/qr-okut", label: "QR Okut / Durum Güncelle", icon: "scan" },
+    { href: "/sube/sevk", label: "Sevk", icon: "route" },
     { href: "/sube/kurye-atama", label: "Kuryeye Gönderi Ata", icon: "truck" },
     { href: "/sube/gonderi-olustur", label: "Gönderi Kabul", icon: "plus" },
   ],
@@ -44,6 +45,7 @@ export const ROLE_NAV: Record<Role, NavItem[]> = {
     { href: "/yonetici/subeler", label: "Şubeler", icon: "building" },
     { href: "/yonetici/personel", label: "Personel ve Kuryeler", icon: "users" },
     { href: "/yonetici/gonderiler", label: "Tüm Gönderiler", icon: "package" },
+    { href: "/yonetici/mesajlar", label: "Mesajlar", icon: "mail" },
     { href: "/yonetici/tarife", label: "Ücret Tarifesi", icon: "tag" },
     { href: "/yonetici/raporlar", label: "Raporlar", icon: "report" },
   ],

@@ -136,6 +136,7 @@ export function ShipmentForm({ by, branches, tariff, addresses, defaultSender, f
     <form action={action} noValidate className="grid gap-6 xl:grid-cols-[1fr_340px]">
       <input type="hidden" name="by" value={by} />
       <div className="space-y-6">
+        {state.error && <Alert tone="error">{state.error}</Alert>}
         {Object.keys(fe).length > 0 && <Alert tone="error">Lütfen işaretli alanları düzeltin.</Alert>}
         <PartyFields prefix="sender" title="Gönderici bilgileri" cities={cities} state={state} initial={defaultSender} addresses={addresses} />
         <PartyFields prefix="receiver" title="Alıcı bilgileri" cities={cities} state={state} addresses={addresses} />

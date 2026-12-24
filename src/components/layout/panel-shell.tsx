@@ -8,9 +8,11 @@ import {
   Home,
   List,
   LogOut,
+  Mail,
   Menu,
   Package,
   Plus,
+  Route,
   ScanLine,
   Tag,
   Truck,
@@ -39,6 +41,8 @@ const ICONS: Record<string, typeof Home> = {
   users: Users,
   tag: Tag,
   report: FileBarChart,
+  mail: Mail,
+  route: Route,
 };
 
 interface Props {
