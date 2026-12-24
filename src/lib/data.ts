@@ -103,6 +103,13 @@ export async function addBranch(b: Omit<Branch, "id">): Promise<Branch> {
   return toBranch(await prisma.branch.create({ data: { ...b, greenDay: b.greenDay ?? null } }));
 }
 
+/** Şube bilgilerini günceller. Tür değişmez: personeli ve gönderileri olan bir şube transfer merkezine çevrilemez. */
+export async function updateBranch(id: string, b: Pick<Branch, "name" | "city" | "address" | "phone" | "lat" | "lng">): Promise<boolean> {
+  const { name, city, address, phone, lat, lng } = b;
+  const r = await prisma.branch.updateMany({ where: { id }, data: { name, city, address, phone, lat, lng } });
+  return r.count > 0;
+}
+
 /* ---------------- Kullanıcılar ---------------- */
 
 export async function listUsers(role?: Role): Promise<User[]> {

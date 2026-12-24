@@ -1,13 +1,14 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import Link from "next/link";
 import { useActionState, useState } from "react";
-import { addBranchAction, addStaffAction, updateTariffAction } from "@/app/actions/admin";
+import { addBranchAction, addStaffAction, updateBranchAction, updateTariffAction } from "@/app/actions/admin";
 import type { FormState } from "@/app/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
-import type { TariffRow } from "@/lib/types";
+import type { Branch, TariffRow } from "@/lib/types";
 
 function Toggle({ label, children }: { label: string; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -20,6 +21,38 @@ function Toggle({ label, children }: { label: string; children: (close: () => vo
   return <>{children(() => setOpen(false))}</>;
 }
 
+/** Şube ekleme ve düzenleme formlarının ortak alanları */
+function BranchFields({ v, fe, typeLocked }: { v: Record<string, string>; fe: Record<string, string>; typeLocked?: boolean }) {
+  return (
+    <>
+      <Field label="Şube adı" htmlFor="b-name" error={fe.name} required>
+        <Input id="b-name" name="name" defaultValue={v.name} aria-invalid={!!fe.name} />
+      </Field>
+      <Field label="Tür" htmlFor="b-type" hint={typeLocked ? "Tür sonradan değiştirilemez." : undefined}>
+        <Select id="b-type" name="type" defaultValue={v.type ?? "sube"} disabled={typeLocked}>
+          <option value="sube">Şube</option>
+          <option value="transfer">Transfer merkezi</option>
+        </Select>
+      </Field>
+      <Field label="Şehir" htmlFor="b-city" error={fe.city} required>
+        <Input id="b-city" name="city" defaultValue={v.city} aria-invalid={!!fe.city} />
+      </Field>
+      <Field label="Telefon" htmlFor="b-phone" error={fe.phone} required>
+        <Input id="b-phone" name="phone" defaultValue={v.phone} aria-invalid={!!fe.phone} />
+      </Field>
+      <Field label="Adres" htmlFor="b-address" error={fe.address} required className="sm:col-span-2">
+        <Input id="b-address" name="address" defaultValue={v.address} aria-invalid={!!fe.address} />
+      </Field>
+      <Field label="Enlem" htmlFor="b-lat" error={fe.lat} required hint="Harita konumu (ör. 39.75)">
+        <Input id="b-lat" name="lat" type="number" step="0.0001" defaultValue={v.lat} aria-invalid={!!fe.lat} />
+      </Field>
+      <Field label="Boylam" htmlFor="b-lng" error={fe.lng} required hint="Harita konumu (ör. 37.01)">
+        <Input id="b-lng" name="lng" type="number" step="0.0001" defaultValue={v.lng} aria-invalid={!!fe.lng} />
+      </Field>
+    </>
+  );
+}
+
 export function BranchForm() {
   const [state, action, pending] = useActionState<FormState, FormData>(addBranchAction, {});
   const fe = state.fieldErrors ?? {};
@@ -29,30 +62,7 @@ export function BranchForm() {
       {(close) => (
         <form action={action} className="grid w-full gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
           {v.ok && <div className="sm:col-span-2"><Alert tone="success">Şube eklendi.</Alert></div>}
-          <Field label="Şube adı" htmlFor="b-name" error={fe.name} required>
-            <Input id="b-name" name="name" defaultValue={v.name} aria-invalid={!!fe.name} />
-          </Field>
-          <Field label="Tür" htmlFor="b-type">
-            <Select id="b-type" name="type" defaultValue={v.type ?? "sube"}>
-              <option value="sube">Şube</option>
-              <option value="transfer">Transfer merkezi</option>
-            </Select>
-          </Field>
-          <Field label="Şehir" htmlFor="b-city" error={fe.city} required>
-            <Input id="b-city" name="city" defaultValue={v.city} aria-invalid={!!fe.city} />
-          </Field>
-          <Field label="Telefon" htmlFor="b-phone" error={fe.phone} required>
-            <Input id="b-phone" name="phone" defaultValue={v.phone} aria-invalid={!!fe.phone} />
-          </Field>
-          <Field label="Adres" htmlFor="b-address" error={fe.address} required className="sm:col-span-2">
-            <Input id="b-address" name="address" defaultValue={v.address} aria-invalid={!!fe.address} />
-          </Field>
-          <Field label="Enlem" htmlFor="b-lat" error={fe.lat} required hint="Harita konumu (ör. 39.75)">
-            <Input id="b-lat" name="lat" type="number" step="0.0001" defaultValue={v.lat} aria-invalid={!!fe.lat} />
-          </Field>
-          <Field label="Boylam" htmlFor="b-lng" error={fe.lng} required hint="Harita konumu (ör. 37.01)">
-            <Input id="b-lng" name="lng" type="number" step="0.0001" defaultValue={v.lng} aria-invalid={!!fe.lng} />
-          </Field>
+          <BranchFields v={v} fe={fe} />
           <div className="flex gap-2 sm:col-span-2">
             <Button type="submit" disabled={pending}>{pending ? "Kaydediliyor…" : "Kaydet"}</Button>
             <Button type="button" variant="ghost" onClick={close}>Kapat</Button>
@@ -60,6 +70,24 @@ export function BranchForm() {
         </form>
       )}
     </Toggle>
+  );
+}
+
+export function BranchEditForm({ branch }: { branch: Branch }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(updateBranchAction, {});
+  const { id, name, type, city, address, phone, lat, lng } = branch;
+  const v = state.values ?? { name, type, city, address, phone, lat: String(lat), lng: String(lng) };
+  return (
+    <form action={action} className="grid w-full gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
+      <h2 className="font-semibold text-slate-900 sm:col-span-2">{name} bilgilerini düzenle</h2>
+      {state.error && <div className="sm:col-span-2"><Alert tone="error">{state.error}</Alert></div>}
+      <input type="hidden" name="id" value={id} />
+      <BranchFields v={{ ...v, type }} fe={state.fieldErrors ?? {}} typeLocked />
+      <div className="flex gap-2 sm:col-span-2">
+        <Button type="submit" disabled={pending}>{pending ? "Kaydediliyor…" : "Değişiklikleri Kaydet"}</Button>
+        <Link href="/yonetici/subeler" className="inline-flex items-center rounded-lg px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Vazgeç</Link>
+      </div>
+    </form>
   );
 }
 

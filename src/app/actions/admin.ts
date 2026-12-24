@@ -3,13 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { hashPassword, requireRole } from "@/lib/auth";
-import { addBranch, addUser, findUserByEmail, getBranch, getTariff, getUser, toggleUser, updateTariff } from "@/lib/data";
+import { addBranch, addUser, findUserByEmail, getBranch, getTariff, getUser, toggleUser, updateBranch, updateTariff } from "@/lib/data";
 import { requestPasswordReset } from "@/lib/password-reset";
 import type { BranchType, Role } from "@/lib/types";
 import type { FormState } from "./auth";
 
-export async function addBranchAction(_prev: FormState, f: FormData): Promise<FormState> {
-  await requireRole("yonetici");
+/** Şube formunu okur ve doğrular (ekleme ve düzenleme aynı kuralları kullanır) */
+function readBranch(f: FormData) {
   const v = {
     name: String(f.get("name") ?? "").trim(),
     city: String(f.get("city") ?? "").trim(),
@@ -26,10 +26,29 @@ export async function addBranchAction(_prev: FormState, f: FormData): Promise<Fo
   if (!v.phone) e.phone = "Telefon zorunludur.";
   if (!(v.lat >= 35 && v.lat <= 43)) e.lat = "Enlem 35–43 arasında olmalıdır.";
   if (!(v.lng >= 25 && v.lng <= 45)) e.lng = "Boylam 25–45 arasında olmalıdır.";
-  if (Object.keys(e).length) return { fieldErrors: e, values: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) };
+  const invalid: FormState | null = Object.keys(e).length
+    ? { fieldErrors: e, values: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) }
+    : null;
+  return { v, invalid };
+}
+
+export async function addBranchAction(_prev: FormState, f: FormData): Promise<FormState> {
+  await requireRole("yonetici");
+  const { v, invalid } = readBranch(f);
+  if (invalid) return invalid;
   await addBranch(v);
   revalidatePath("/", "layout");
   return { values: { ok: "1" } };
+}
+
+/** Şube ve transfer merkezi bilgilerini güncelleme (FR-19) */
+export async function updateBranchAction(_prev: FormState, f: FormData): Promise<FormState> {
+  await requireRole("yonetici");
+  const { v, invalid } = readBranch(f);
+  if (invalid) return invalid;
+  if (!(await updateBranch(String(f.get("id") ?? ""), v))) return { error: "Şube bulunamadı. Sayfayı yenileyip tekrar deneyin." };
+  revalidatePath("/", "layout");
+  redirect("/yonetici/subeler?guncellendi=1");
 }
 
 /** Şube personeli ve kurye hesapları yalnızca yönetici tarafından oluşturulur */
